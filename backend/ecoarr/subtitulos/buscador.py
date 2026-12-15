@@ -1,7 +1,8 @@
 """Búsqueda y descarga de subtítulos con proveedores y presupuesto.
 
-Proveedores del plan: OpenSubtitles.com (20 descargas/día de la cuenta),
-Gestdown y YIFY. `ProveedorSubliminal` usa subliminal (el núcleo de Bazarr),
+Proveedores: OpenSubtitles.com (20 descargas/día de la cuenta), Subtitulamos
+(series en castellano), Gestdown y Podnapisi. YIFY, que citaba el plan, no
+existe en subliminal 2.8. `ProveedorSubliminal` usa subliminal (el núcleo de Bazarr),
 importado solo al usarse; los tests usan proveedores falsos.
 """
 from __future__ import annotations
@@ -83,7 +84,7 @@ async def buscar_y_guardar(
 
 
 class ProveedorSubliminal:
-    """Adaptador a subliminal. Requiere `pip install subliminal` y credenciales
+    """Adaptador a subliminal. Credenciales
     de OpenSubtitles.com en secretos ([opensubtitles] usuario, password)."""
 
     def __init__(self, nombre: str, config: dict | None = None) -> None:

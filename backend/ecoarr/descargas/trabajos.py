@@ -1,0 +1,200 @@
+"""Trabajos de descargas: seguimiento en Transmission, importación y subtítulos."""
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import func, select
+
+from ecoarr import ajustes_app, eventos
+from ecoarr.catalogo import parsear_release
+from ecoarr.jobs import Contexto, ErrorDefinitivo, encolar, periodico, trabajo
+from ecoarr.models import Descarga, Episodio, Fichero, Obra, Peticion, Release, Subtitulo, Temporada
+from ecoarr.secretos import secreto
+
+from . import plex
+from .importacion import DestinoObra, ErrorImportacion, MapeoRutas, importar
+from .seed import ReglaSeed
+from .seguimiento import ACTIVOS, siguiente_paso
+from .transmission import ErrorTransmission
+
+log = logging.getLogger(__name__)
+
+
+def _transmission():
+    from ecoarr.indexadores.motor import transmission
+
+    return transmission()
+
+
+def calidad_de(parseo: dict) -> str:
+    fuente = {"bdremux": "Remux", "bluray": "Bluray", "webdl": "WEBDL", "webrip": "WEBRip",
+              "hdtv": "HDTV", "microhd": "MicroHD", "dvdrip": "DVD", "dvd": "DVD"}.get(parseo.get("fuente") or "", "")
+    res = f"{parseo['resolucion']}p" if parseo.get("resolucion") else ""
+    return "-".join(x for x in (fuente, res) if x)
+
+
+@periodico("descargas.seguimiento", cada_segundos=60)
+async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
+    async with ctx.sesion() as s:
+        activas = (await s.execute(select(Descarga).where(Descarga.estado.in_(ACTIVOS)))).scalars().all()
+        if not activas:
+            return {"activas": 0}
+        tr = _transmission()
+        try:
+            torrents = {t.hash: t for t in await tr.torrents([d.hash for d in activas])}
+            regla = ReglaSeed(**(await ajustes_app.leer(s, "seed.regla")))
+            quitar = bool(await ajustes_app.leer(s, "descargas.quitar_tras_seed"))
+            mapeo = MapeoRutas(**(await ajustes_app.leer(s, "descargas.mapeo_rutas")))
+            cambios = {"importadas": 0, "quitadas": 0, "fallidas": 0}
+            for d in activas:
+                t = torrents.get(d.hash.lower())
+                release = await s.get(Release, d.release_id) if d.release_id else None
+                seed_min = (release.parseo or {}).get("_seed_minimo") if release else None
+                paso = siguiente_paso(d.estado, t, regla, seed_min, quitar)
+                if t:
+                    d.progreso, d.ratio, d.segundos_seed = t.progreso, t.ratio, t.segundos_seed
+                    d.carpeta = t.carpeta
+                if paso.accion == "importar":
+                    try:
+                        await _importar(s, d, t, release, mapeo)
+                        d.estado = "importada"
+                        cambios["importadas"] += 1
+                    except ErrorImportacion as e:
+                        d.estado = "sembrando"
+                        eventos.registrar(s, "importacion_manual", f"{d.nombre}: {e}", nivel="aviso", obra_id=d.obra_id)
+                    continue
+                if paso.accion == "quitar":
+                    await tr.quitar(d.hash, borrar_datos=True)  # la biblioteca conserva el hardlink
+                    cambios["quitadas"] += 1
+                if paso.estado == "fallida" and d.estado != "fallida":
+                    cambios["fallidas"] += 1
+                    eventos.registrar(s, "descarga_fallida", f"{d.nombre}: {paso.motivo}", nivel="error", obra_id=d.obra_id)
+                d.estado = paso.estado
+            await _peticiones_disponibles(s)
+            await s.commit()
+            return cambios
+        except ErrorTransmission as e:
+            raise ErrorDefinitivo(f"Transmission: {e}") from e
+        finally:
+            await tr.cerrar()
+
+
+async def _importar(s, d: Descarga, t, release: Release | None, mapeo: MapeoRutas) -> None:
+    obra = await s.get(Obra, d.obra_id) if d.obra_id else None
+    if obra is None:
+        raise ErrorImportacion("descarga sin obra")
+    raices = await ajustes_app.leer(s, "importacion.raices")
+    formatos = await ajustes_app.leer(s, "importacion.formatos")
+    parseo = (release.parseo if release else None) or parsear_release(d.nombre).model_dump()
+    temporada, episodios = None, []
+    if d.episodio_id:
+        ep = await s.get(Episodio, d.episodio_id)
+        temp = await s.get(Temporada, ep.temporada_id)
+        temporada, episodios = temp.numero, [ep.numero]
+    elif parseo.get("temporadas"):
+        temporada = parseo["temporadas"][0]
+    destino = DestinoObra(obra.tipo, obra.raiz or raices[obra.tipo], obra.titulo, obra.anio, obra.tmdb_id,
+                          temporada, episodios)
+    carpeta = mapeo.a_local(t.carpeta) / t.nombre
+
+    def parsear(nombre: str):
+        info = parsear_release(nombre)
+        return info.temporadas, info.episodios
+
+    hechos = importar(carpeta, destino, calidad_de(parseo), parsear, formatos)
+    secciones = {}
+    plex_cfg = await ajustes_app.leer(s, "plex")
+    for h in hechos:
+        episodio_id = d.episodio_id
+        if obra.tipo == "serie" and h.episodio is not None and not episodio_id:
+            episodio_id = (await s.execute(
+                select(Episodio.id).join(Temporada, Episodio.temporada_id == Temporada.id)
+                .where(Episodio.obra_id == obra.id, Temporada.numero == h.temporada, Episodio.numero == h.episodio)
+            )).scalar_one_or_none()
+        existe = (await s.execute(select(Fichero).where(Fichero.ruta == str(h.destino)))).scalar_one_or_none()
+        if existe is None:
+            f = Fichero(obra_id=obra.id, episodio_id=episodio_id, descarga_id=d.id, ruta=str(h.destino),
+                        tamano=h.tamano, calidad=calidad_de(parseo), dispositivo=h.dispositivo, inodo=h.inodo)
+            s.add(f)
+            await s.flush()
+            await encolar(s, "subtitulos.buscar", {"fichero_id": f.id}, clave_unica=f"subs:{f.id}", commit=False)
+        secciones[str(h.destino.parent)] = True
+    eventos.registrar(s, "importada", f"Importado: {d.nombre} ({len(hechos)} ficheros)", obra_id=obra.id)
+    if plex_cfg and plex_cfg.get("url"):
+        seccion = (plex_cfg.get("secciones") or {}).get(obra.tipo)
+        if seccion:
+            for carpeta_dest in secciones:
+                try:
+                    await plex.refrescar(plex_cfg["url"], str(secreto("plex.token")), int(seccion), carpeta_dest)
+                except Exception as e:  # Plex caído no bloquea la importación
+                    eventos.registrar(s, "plex_error", f"Plex: {e}", nivel="aviso", obra_id=obra.id)
+
+
+async def _peticiones_disponibles(s) -> None:
+    """Una petición en 'descargando' pasa a 'disponible' cuando no le queda nada activo."""
+    peticiones = (await s.execute(select(Peticion).where(Peticion.estado == "descargando"))).scalars().all()
+    for p in peticiones:
+        activas = (await s.execute(select(func.count()).select_from(Descarga).where(
+            Descarga.obra_id == p.obra_id, Descarga.estado.in_(("encolada", "descargando", "sembrando"))
+        ))).scalar_one()
+        importadas = (await s.execute(select(func.count()).select_from(Fichero).where(
+            Fichero.obra_id == p.obra_id))).scalar_one()
+        if activas == 0 and importadas > 0:
+            p.estado = "disponible"
+            eventos.registrar(s, "disponible", f"Disponible: petición {p.id}", obra_id=p.obra_id)
+
+
+# ---------------- subtítulos ----------------
+@trabajo("subtitulos.buscar", max_intentos=1)
+async def subtitulos(ctx: Contexto, payload: dict) -> dict | None:
+    from ecoarr.subtitulos.buscador import ProveedorSubliminal, buscar_y_guardar, proxima_espera
+    from ecoarr.subtitulos.sondeo import necesita_subtitulos, sondear
+
+    async with ctx.sesion() as s:
+        f = await s.get(Fichero, int(payload["fichero_id"]))
+        if f is None:
+            return {"omitido": "fichero borrado"}
+        video = Path(f.ruta)
+        sondeo = await sondear(video)
+        f.duracion_seg = sondeo.duracion_seg
+        f.audio = [p.idioma for p in sondeo.audio if p.idioma]
+        f.subs = [p.idioma for p in sondeo.subs_internos if p.idioma]
+        if not necesita_subtitulos(sondeo):
+            await s.commit()
+            return {"necesita": False}
+        obra = await s.get(Obra, f.obra_id)
+        temporada = episodio = None
+        if f.episodio_id:
+            ep = await s.get(Episodio, f.episodio_id)
+            temporada, episodio = (await s.get(Temporada, ep.temporada_id)).numero, ep.numero
+        proveedores = []
+        for nombre in await ajustes_app.leer(s, "subtitulos.proveedores"):
+            config = {}
+            if nombre == "opensubtitlescom":
+                try:
+                    config = {"username": str(secreto("opensubtitles.usuario")),
+                              "password": str(secreto("opensubtitles.password"))}
+                except KeyError:
+                    continue
+            proveedores.append(ProveedorSubliminal(nombre, config))
+
+        async def contar(proveedor: str, desde: datetime) -> int:
+            return (await s.execute(select(func.count()).select_from(Subtitulo).where(
+                Subtitulo.proveedor == proveedor, Subtitulo.creado > desde))).scalar_one()
+
+        ahora = datetime.now(UTC)
+        hallado = await buscar_y_guardar(video, obra.titulo, obra.anio, temporada, episodio,
+                                         proveedores, contar, ahora)
+        if hallado:
+            ruta, cand = hallado
+            s.add(Subtitulo(fichero_id=f.id, idioma="es", tipo="externo", proveedor=cand.proveedor,
+                            puntuacion=cand.puntuacion, ruta=str(ruta)))
+            await s.commit()
+            return {"guardado": str(ruta), "proveedor": cand.proveedor}
+        intentos = int(payload.get("intentos", 0))
+        await encolar(s, "subtitulos.buscar", {"fichero_id": f.id, "intentos": intentos + 1},
+                      programado_para=ahora + proxima_espera(intentos), commit=False)
+        await s.commit()
+        return {"guardado": None, "reintento": intentos + 1}
