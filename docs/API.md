@@ -277,4 +277,6 @@ async def buscar(q: str, actor: Actor = Depends(requiere("lectura")), s = Depend
 
 ## 10. Contenedor
 
-Una imagen, tres procesos bajo s6-overlay: `postgres` (17), `app` (uvicorn, puerto 8080) y `worker`. Volumen `/data`. Al arrancar, `app` aplica `alembic upgrade head`.
+Una imagen (`Dockerfile` en la raíz), tres procesos bajo s6-overlay: `postgres` (17, solo socket unix `/run/postgresql`, sin TCP), `app` (uvicorn, puerto 8080) y `worker`. Volumen `/data`. Al arrancar, el servicio `migrar` crea rol y base si faltan y aplica `alembic upgrade head` antes de levantar `app` y `worker`.
+La GUI se compila en un stage de Node si existe `web/package.json` (`npm run build`, salida `web/build/`) y se copia a `/app/web`. El backend sirve `/_app/*` y los ficheros estáticos, y cae a `index.html` para el resto de rutas que no empiezan por `/api/`.
+Ejemplo de despliegue: `compose.example.yaml` (no aplicado en el NAS).

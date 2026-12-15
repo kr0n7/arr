@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ecoarr
+          POSTGRES_PASSWORD: ecoarr
+          POSTGRES_DB: ecoarr_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ecoarr" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: alembic check
+        env:
+          ECOARR_BD_URL: postgresql+asyncpg://ecoarr:ecoarr@localhost:5432/ecoarr_test
+        continue-on-error: true
+      - run: pytest -q
+        env:
+          ECOARR_BD_URL: postgresql+asyncpg://ecoarr:ecoarr@localhost:5432/ecoarr_test
+
+  imagen:
+    needs: backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/ecoarr:latest
+            ghcr.io/${{ github.repository_owner }}/ecoarr:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

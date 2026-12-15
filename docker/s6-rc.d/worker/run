@@ -1,0 +1,3 @@
+#!/command/with-contenv bash
+cd /app/backend
+exec s6-setuidgid ecoarr python -m ecoarr.worker
