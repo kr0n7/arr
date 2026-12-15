@@ -183,3 +183,14 @@ async def test_probar_unionfansub_son_tres_peticiones():
     assert resumen.startswith("OK: 1 filas, 1 con tamaño y seeders")
     assert [l.tipo for l in res.llamadas] == ["login", "login", "prueba"]
     assert len(g.peticiones) == 3
+
+
+def test_fecha_relativa_de_unionfansub():
+    from datetime import datetime, timedelta, timezone
+
+    from ecoarr.indexadores.util import parse_hace, parse_tamano
+
+    ahora = datetime(2026, 12, 15, 20, 0, tzinfo=timezone.utc)
+    assert parse_hace("4h57m", ahora) == ahora - timedelta(hours=4, minutes=57)
+    assert parse_hace("2d 3h", ahora) == ahora - timedelta(days=2, hours=3)
+    assert parse_tamano("41,03 MB") == int(41.03 * 1024**2)

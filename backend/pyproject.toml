@@ -11,7 +11,7 @@ dependencies = [
   "alembic>=1.14",
   "argon2-cffi>=23.1",
   "pydantic-settings>=2.6",
-  "httpx[http2]>=0.27",
+  "httpx[http2,brotli]>=0.27",
   "selectolax>=0.3.21",
   "subliminal>=2.2",
 ]

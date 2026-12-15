@@ -39,7 +39,7 @@ usuario = "..."
 password = "..."
 ```
 
-Los selectores de UnionFansub salen de su definición pública de Prowlarr (que ellos bloquearon) y **no se han comprobado contra la web**: el botón «Probar» (`indexadores.probar`) hace login + 1 petición de comprobación de sesión.
+Prueba real (15-12-2026, desde la NAS, una vez, con OK de Javi): 3 peticiones HTTP/2 con la huella EcoARR. Login por formulario OK (302 → 200), `div#statusbar` presente, 25 filas de 12 columnas leídas con los selectores de la plantilla; la fecha llega como edad relativa («4h57m») y el tamaño con coma decimal, ambos ya soportados. El fansub (`span`) falta solo en la categoría 10 (música). La descarga es `download.php?torrent=<id>&aviso=1`, sin passkey. El botón «Probar» (`indexadores.probar`) repite ese patrón: login + 1 búsqueda vacía.
 
 ## Secretos y ajustes nuevos
 
