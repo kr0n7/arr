@@ -1,0 +1,122 @@
+import base64
+import json
+import os
+
+import httpx
+import pytest
+
+from ecoarr.descargas.importacion import (
+    DestinoObra, ErrorImportacion, MapeoRutas, importar, ruta_destino,
+)
+from ecoarr.descargas.seed import ReglaSeed, puede_quitarse
+from ecoarr.descargas.seguimiento import siguiente_paso
+from ecoarr.descargas.transmission import Torrent, Transmission
+
+
+class RPCFalso:
+    def __init__(self):
+        self.cuerpos = []
+
+    def __call__(self, req: httpx.Request):
+        if req.headers.get("x-transmission-session-id") != "SID":
+            return httpx.Response(409, headers={"X-Transmission-Session-Id": "SID"})
+        c = json.loads(req.content)
+        self.cuerpos.append(c)
+        if c["method"] == "torrent-add":
+            return httpx.Response(200, json={"result": "success", "arguments": {
+                "torrent-added": {"hashString": "ABCDEF", "id": 1, "name": "x"}}})
+        if c["method"] == "torrent-get":
+            return httpx.Response(200, json={"result": "success", "arguments": {"torrents": [{
+                "id": 1, "hashString": "abcdef", "name": "x", "status": 6, "percentDone": 1.0,
+                "uploadRatio": 1.2, "secondsSeeding": 10, "downloadDir": "/volume1/plex/downloads",
+                "labels": ["ecoarr"], "error": 0, "errorString": "", "files": [{"name": "x/a.mkv", "length": 5}]}]}})
+        return httpx.Response(200, json={"result": "success", "arguments": {}})
+
+
+async def test_transmission_session_id_y_etiqueta():
+    rpc = RPCFalso()
+    t = Transmission("http://nas:9091/transmission/rpc", "u", "p", transporte=httpx.MockTransport(rpc))
+    h, dup = await t.anadir(torrent=b"d4:infoe", carpeta="/volume1/plex/downloads")
+    assert (h, dup) == ("abcdef", False)
+    args = rpc.cuerpos[0]["arguments"]
+    assert base64.b64decode(args["metainfo"]) == b"d4:infoe" and args["labels"] == ["ecoarr"]
+    (tor,) = await t.torrents(["abcdef"])
+    assert tor.terminado and tor.estado == "sembrando" and tor.ficheros[0]["nombre"] == "x/a.mkv"
+
+
+def _t(**kw):
+    base = dict(id=1, hash="h", nombre="n", estado="descargando", progreso=0.5, ratio=0.0,
+                segundos_seed=0, carpeta="/d", etiquetas=["ecoarr"], terminado=False)
+    base.update(kw)
+    return Torrent(**base)
+
+
+def test_maquina_de_estados():
+    r = ReglaSeed(ratio_minimo=1.0, segundos_minimos=86400)
+    assert siguiente_paso("encolada", _t(), r).estado == "descargando"
+    assert siguiente_paso("descargando", None, r).estado == "fallida"
+    p = siguiente_paso("descargando", _t(terminado=True, progreso=1.0), r)
+    assert (p.estado, p.accion) == ("sembrando", "importar")
+    assert siguiente_paso("importada", _t(terminado=True, ratio=0.2), r).accion is None
+    p = siguiente_paso("importada", _t(terminado=True, ratio=1.5), r)
+    assert (p.estado, p.accion) == ("eliminada", "quitar")
+    # mínimo del tracker (4 días) manda aunque el ratio se cumpla
+    assert siguiente_paso("importada", _t(terminado=True, ratio=3, segundos_seed=3600), r, 345600).accion is None
+    # lo que no lleva la etiqueta ecoarr no se quita
+    assert siguiente_paso("importada", _t(terminado=True, ratio=3, etiquetas=["manual"]), r).accion is None
+
+
+def test_seed():
+    assert not puede_quitarse(0.5, 100, ReglaSeed())
+    assert puede_quitarse(1.0, 100, ReglaSeed())
+    assert not puede_quitarse(1.0, 100, ReglaSeed(basta_una=False))
+
+
+def _video(p, tam=60 * 1024**2):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "wb") as f:
+        f.truncate(tam)
+    return p
+
+
+def test_importar_pelicula_hardlink(tmp_path):
+    dl = tmp_path / "downloads" / "Peli.2020.1080p"
+    v = _video(dl / "Peli.2020.1080p.mkv")
+    _video(dl / "sample.mkv")
+    (dl / "Peli.2020.1080p.es.srt").write_text("1")
+    obra = DestinoObra("pelicula", str(tmp_path / "Peliculas"), "Peli: la vuelta", 2020, 555)
+    (imp,) = importar(dl, obra, "Bluray-1080p", lambda n: ([], []))
+    assert imp.destino == tmp_path / "Peliculas/Peli la vuelta (2020) {tmdb-555}/Peli la vuelta (2020) [Bluray-1080p].mkv"
+    assert os.stat(imp.destino).st_ino == os.stat(v).st_ino
+    assert imp.destino.with_name(imp.destino.stem + ".es.srt").exists()
+    # repetir es idempotente
+    (imp2,) = importar(dl, obra, "Bluray-1080p", lambda n: ([], []))
+    assert imp2.ya_existia
+
+
+def test_importar_pack_serie(tmp_path):
+    dl = tmp_path / "dl" / "Serie T1"
+    for e in (1, 2, 3):
+        _video(dl / f"Serie.S01E0{e}.mkv")
+    obra = DestinoObra("serie", str(tmp_path / "Series"), "Serie", 1990, 77, temporada=1, episodios=[2, 3])
+
+    def parsear(n):
+        import re
+        m = re.search(r"S(\d+)E(\d+)", n)
+        return [int(m[1])], [int(m[2])]
+
+    hechos = importar(dl, obra, "", parsear)
+    assert sorted(h.episodio for h in hechos) == [2, 3]
+    assert hechos[0].destino.parent == tmp_path / "Series/Serie (1990) {tmdb-77}/Season 01"
+
+
+def test_pelicula_con_varios_videos_va_a_manual(tmp_path):
+    dl = tmp_path / "dl"
+    _video(dl / "a.mkv"); _video(dl / "b.mkv")
+    with pytest.raises(ErrorImportacion):
+        importar(dl, DestinoObra("pelicula", str(tmp_path), "X", 2000, 1), "", lambda n: ([], []))
+
+
+def test_mapeo_rutas():
+    m = MapeoRutas("/volume1/plex", "/media")
+    assert str(m.a_local("/volume1/plex/downloads/x")) == "/media/downloads/x"
