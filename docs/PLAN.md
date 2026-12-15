@@ -1,7 +1,7 @@
 # Plan v2: ecosistema ARR propio (rehacer, no integrar)
 
 Fecha: 15-12-2026. Estado: propuesta, sin implementar.
-Decisiones de Javi: contenedor único; login con usuario y contraseña más API con tokens; uso en local con opción de exponerlo más adelante (VPN si hace falta); rehacer en lugar de integrar; Tautulli fuera; ecosistema automático; misma huella ante los indexadores.
+Decisiones de Javi: contenedor único; login con usuario y contraseña más API con tokens; huella de Prowlarr por defecto y perfil `usuario` elegible por indexador; uso en local con opción de exponerlo más adelante (VPN si hace falta); rehacer en lugar de integrar; Tautulli fuera; ecosistema automático; misma huella ante los indexadores.
 
 ## 1. Resumen
 
@@ -44,6 +44,11 @@ Cómo lo resuelve Eco ARR:
 - Fase 0: capturar el tráfico real de Prowlarr con un proxy de pruebas (Prowlarr admite proxy por indexador) y comparar petición a petición con la app nueva antes de que toque los trackers.
 - Un test de CI avisa si cambian las definiciones de esos dos trackers en el repo de Prowlarr, para replicar el cambio.
 
+**Perfil de huella por indexador (decidido por Javi).** Cada indexador lleva un perfil elegible desde la web:
+- `automatismo` (por defecto): idéntico a Prowlarr, como arriba. Es el de HD-Olimpo y PuntoTorrent.
+- `usuario`: para trackers que no admiten Prowlarr. Cabeceras de navegador configurables (User-Agent y Accept-Language del navegador que uses tú, Referer de la propia web), sesión con la cookie de tu login y un ritmo más conservador que el del automatismo: sin RSS fijo cada 30 min, intervalos con margen y límites diarios más bajos.
+- Límite honesto: este perfil solo cambia cabeceras y ritmo. No ejecuta JavaScript, no descarga recursos de la página, no iguala la huella TLS de un navegador ni resuelve captchas o Cloudflare. Un tracker con detección básica no lo distingue; uno con detección seria, sí. Si el tracker prohíbe herramientas automáticas, usarlo va contra sus normas y el riesgo es el baneo de la cuenta. La decisión es tuya en cada indexador, y la web lo marca claramente.
+
 ## 4. Arquitectura
 
 ```
@@ -74,7 +79,7 @@ Móvil / PC (PWA) ──▶ Eco ARR :8080 (un contenedor)
 - `biblioteca.fichero` (obra/episodio, ruta, tamaño, calidad, idiomas de audio y subs detectados, hash de inodo para hardlinks).
 - `acceso.usuario` (nombre, hash argon2, rol, activo), `acceso.token` (usuario, nombre, hash, ámbito, caducidad, último uso), `acceso.sesion`.
 - `peticiones.peticion` (estado pendiente/aprobada/buscando/descargando/disponible/fallida), `peticiones.peticion_temporada`.
-- `indexadores.indexador` (tipo, ajustes no secretos, activo), `indexadores.presupuesto` (ventana, máx. consultas, máx. grabs, intervalo mínimo), `indexadores.llamada` (fecha, tipo, origen rss/búsqueda/petición, resultado, latencia).
+- `indexadores.indexador` (tipo, ajustes no secretos, perfil de huella automatismo/usuario, cabeceras propias, activo), `indexadores.presupuesto` (ventana, máx. consultas, máx. grabs, intervalo mínimo), `indexadores.llamada` (fecha, tipo, origen rss/búsqueda/petición, resultado, latencia).
 - `decision.release` (resultados vistos, título, parseo, puntuación, motivo de rechazo), `decision.perfil` (calidades permitidas, tamaño máx. por minuto, idioma requerido).
 - `descargas.descarga` (hash, indexador, release, estado, ratio y tiempo de seed, carpeta).
 - `subtitulos.subtitulo` (fichero, idioma, proveedor, puntuación, externo/interno).
@@ -139,5 +144,5 @@ Proxy inverso de DSM con HTTPS, o VPN.
 
 ## 10. Decisiones abiertas
 
-1. ¿Mismo User-Agent de Prowlarr (huella idéntica, recomendado) o uno propio y honesto tipo `EcoARR/1.0`?
+1. ¿Qué tracker pendiente quieres añadir con el perfil `usuario`? Hace falta su web (y si tiene API) para diseñar su adaptador.
 2. ¿Quieres poder pedir música o libros en el futuro? Hoy lo dejo fuera.
