@@ -1,7 +1,7 @@
 # Plan v2: ecosistema ARR propio (rehacer, no integrar)
 
 Fecha: 15-12-2026. Estado: propuesta, sin implementar.
-Decisiones de Javi: contenedor único; uso en local con opción de exponerlo más adelante (VPN si hace falta); rehacer en lugar de integrar; Tautulli fuera; ecosistema automático; misma huella ante los indexadores.
+Decisiones de Javi: contenedor único; login con usuario y contraseña más API con tokens; uso en local con opción de exponerlo más adelante (VPN si hace falta); rehacer en lugar de integrar; Tautulli fuera; ecosistema automático; misma huella ante los indexadores.
 
 ## 1. Resumen
 
@@ -62,7 +62,8 @@ Móvil / PC (PWA) ──▶ Eco ARR :8080 (un contenedor)
 - **Contenedor único** con s6-overlay: procesos `postgres`, `app` (API + planificador) y `worker` (búsquedas, importación, subtítulos). Imagen construida en GitHub Actions desde kr0n7/arr y publicada en ghcr.io.
 - **Stack**: Python 3.13 + FastAPI en el backend, por las librerías que ahorran años: `guessit` (parser de releases, base para el parser español), `subliminal` (proveedores de subtítulos, el mismo núcleo que usa Bazarr), `httpx` y `selectolax` (indexadores). Frontend SvelteKit compilado a estático y servido por el backend. PostgreSQL 17.
 - **RAM**: hoy las 5 apps suman ~1,06 GiB. Estimación (no medida) para Eco ARR: 300-500 MB con Postgres incluido. Se mide en la fase 2.
-- **Seguridad desde el día 1** aunque sea local: login propio (contraseñas con argon2, sesiones), límite de intentos, roles admin/usuario. Así exponerlo luego es configurar el proxy inverso de DSM con el certificado actual, sin rehacer nada.
+- **Acceso (decidido)**: login simple con usuario y contraseña (argon2, sesión con cookie, límite de intentos, roles admin/usuario). Exponerlo luego es configurar el proxy inverso de DSM con el certificado actual, sin rehacer nada.
+- **API desde el día 1**: toda la web usa la misma API REST (FastAPI publica OpenAPI en `/api/docs`), así lo que hace la web se puede hacer por script, desde Home Assistant o desde ECO. Autenticación por API con **tokens personales**: se crean y revocan desde la web, se guardan solo como hash, llevan nombre, ámbito (lectura, peticiones, admin) y caducidad opcional, y se envían como `Authorization: Bearer`. Webhooks salientes opcionales (disponible, fallo) para integraciones.
 - **Secretos** (token TMDB, token HD-Olimpo, usuario de PuntoTorrent, cuenta de OpenSubtitles.com, Transmission, Plex) en un fichero de secretos montado en el contenedor, fuera de la BBDD y de la bóveda. Los escribes tú.
 
 ## 5. Modelo de datos (una base, esquemas por módulo)
@@ -71,7 +72,8 @@ Móvil / PC (PWA) ──▶ Eco ARR :8080 (un contenedor)
 - `catalogo.alias` (obra, título normalizado, idioma, origen).
 - `catalogo.temporada`, `catalogo.episodio` (número, absoluto, fecha de emisión, vigilado).
 - `biblioteca.fichero` (obra/episodio, ruta, tamaño, calidad, idiomas de audio y subs detectados, hash de inodo para hardlinks).
-- `peticiones.usuario`, `peticiones.peticion` (estado pendiente/aprobada/buscando/descargando/disponible/fallida), `peticiones.peticion_temporada`.
+- `acceso.usuario` (nombre, hash argon2, rol, activo), `acceso.token` (usuario, nombre, hash, ámbito, caducidad, último uso), `acceso.sesion`.
+- `peticiones.peticion` (estado pendiente/aprobada/buscando/descargando/disponible/fallida), `peticiones.peticion_temporada`.
 - `indexadores.indexador` (tipo, ajustes no secretos, activo), `indexadores.presupuesto` (ventana, máx. consultas, máx. grabs, intervalo mínimo), `indexadores.llamada` (fecha, tipo, origen rss/búsqueda/petición, resultado, latencia).
 - `decision.release` (resultados vistos, título, parseo, puntuación, motivo de rechazo), `decision.perfil` (calidades permitidas, tamaño máx. por minuto, idioma requerido).
 - `descargas.descarga` (hash, indexador, release, estado, ratio y tiempo de seed, carpeta).
@@ -114,7 +116,7 @@ Adaptadores HD-Olimpo y PuntoTorrent idénticos a Prowlarr, gobernador de límit
 Transmission, hardlinks, Plex, seed, subtítulos. Prueba de punta a punta con una película.
 
 **Fase 4. Peticiones y automatización completa**
-Peticiones, calendario, RSS, avisos. Importar usuarios y peticiones de Seerr.
+Peticiones, calendario, RSS, avisos. Importar usuarios y peticiones de Seerr (los usuarios, con contraseña nueva).
 
 **Fase 5. Cambio**
 Con tu OK: parar Seerr, Sonarr, Radarr, Prowlarr y Bazarr (sus configs y BBDD a `arr/undo` y luego a cuarentena), Eco ARR toma el control. Vuelta atrás: arrancar el compose viejo, que sigue intacto. Actualizar `vigilancia_arr.sh`, la copia (pg_dump dentro de la copia a Hetzner) y la nota `ecosistema-arr`.
@@ -138,5 +140,4 @@ Proxy inverso de DSM con HTTPS, o VPN.
 ## 10. Decisiones abiertas
 
 1. ¿Mismo User-Agent de Prowlarr (huella idéntica, recomendado) o uno propio y honesto tipo `EcoARR/1.0`?
-2. Login: usuarios locales (recomendado) o login con Plex.
-3. ¿Quieres poder pedir música o libros en el futuro? Hoy lo dejo fuera.
+2. ¿Quieres poder pedir música o libros en el futuro? Hoy lo dejo fuera.
