@@ -59,7 +59,7 @@ Si el rol del dueño baja, el ámbito efectivo del token se recorta al del rol.
 
 ### Sistema
 - `GET /api/v1/sistema/salud` `[·]` → `{"estado":"ok","bd":true,"version":"..."}`.
-- `GET /api/v1/sistema/eventos` `[L]` filtros `tipo`, `obra_id`.
+- `GET /api/v1/sistema/eventos` `[L]` paginado, filtros `tipo`, `obra_id`, más recientes primero.
 - `GET /api/v1/sistema/ajustes` `[A]`, `PUT /api/v1/sistema/ajustes/{clave}` `[A]` `{"valor": <json>}`.
 
 ### Usuarios `[A]`
@@ -77,7 +77,8 @@ Si el rol del dueño baja, el ámbito efectivo del token se recorta al del rol.
 - El hilo de catálogo escribe su router en `ecoarr/catalogo/api.py` y lo añade a `ROUTERS`. La persistencia de obras/alias usa directamente las tablas de `ecoarr.models.catalogo` (con `pg_trgm` sobre `alias.titulo_normalizado`, extensión creada en la migración inicial).
 
 ### Peticiones
-- `GET /peticiones` `[L]` (usuario no admin: solo las suyas) filtro `estado`.
+- `GET /peticiones` `[L]` (usuario no admin: solo las suyas) filtro `estado`, más recientes primero.
+- Cada petición embebe `obra` (ObraOut completa: id, tmdb_id, tipo, titulo, anio, poster, raiz…), `usuario` (nombre) y `temporadas` (`[]` = serie completa o película).
 - `POST /peticiones` `[P]` `{"tmdb_id","tipo","temporadas"?: [int]}` → crea la obra si no existe (vigilada) y la petición. Si el usuario es admin o `ECOARR_AUTOAPROBAR=1`, nace `aprobada` y se encola `peticiones.procesar`. 409 si ya hay una petición activa para esa obra.
 - `GET /peticiones/{id}` `[L]`, `DELETE /peticiones/{id}` `[P]` (propia y no terminada; admin cualquiera).
 - `POST /peticiones/{id}/aprobar` `[A]`, `POST /peticiones/{id}/rechazar` `[A]` `{"motivo"?}`.
@@ -126,13 +127,19 @@ Una sola base `ecoarr`. Tablas en `backend/ecoarr/models/`. Migraciones Alembic 
 - `release` (los rellena indexadores): id, indexador_id, obra_id, episodio_id, titulo, guid, url_descarga, tamano, seeders, publicado, parseo (jsonb), puntuacion, rechazo (texto o null), visto.
 
 **indexadores**
-- `indexador`: id, nombre (único), tipo (`hdolimpo`|`puntotorrent`|... clave del adaptador), url_base, ajustes (jsonb, nada secreto), secreto_ref (clave en el fichero de secretos), perfil_huella (`automatismo`|`usuario`), cabeceras (jsonb, solo perfil usuario), prioridad, activo, creado, actualizado.
+- `indexador`: id, nombre (único), tipo (`hdolimpo`|`puntotorrent`|`manual`, clave del adaptador), url_base, ajustes (jsonb, nada secreto), secreto_ref (clave en el fichero de secretos), perfil_huella (`automatismo`|`usuario`|`ecoarr`), cabeceras (jsonb, solo perfil usuario), prioridad, activo, creado, actualizado.
 - `presupuesto`: id, indexador_id, ventana_segundos, max_consultas (null = sin límite), max_grabs (null = sin límite), intervalo_min_segundos.
 - `llamada`: id, indexador_id, tipo (`consulta`|`grab`|`rss`|`login`|`prueba`), origen (`rss`|`busqueda`|`peticion`|`manual`), fecha, resultado (`ok`|`error`|`bloqueado`|`pendiente`), codigo_http, latencia_ms, detalle.
   `rss` y `login` cuentan como consulta.
 
 **descargas**
-- `descarga`: id, hash (único), obra_id, episodio_id, indexador_id, release_id, nombre, estado (`encolada`|`descargando`|`sembrando`|`importada`|`fallida`|`eliminada`), carpeta, progreso, ratio, segundos_seed, etiqueta, creado, actualizado.
+- `descarga`: id, hash (único), obra_id, episodio_id, indexador_id, release_id, nombre, estado (`encolada`|`descargando`|`sembrando`|`importada`|`fallida`|`eliminada`), carpeta, progreso (0-1), tamano (bytes), velocidad_bps, eta_segundos, ratio, segundos_seed, etiqueta, creado, actualizado.
+
+**biblioteca**
+- `fichero`: id, obra_id, episodio_id, descarga_id, ruta (única), tamano, calidad, duracion_seg, audio (jsonb, idiomas), subs (jsonb, idiomas internos), dispositivo (st_dev), inodo (st_ino), creado, actualizado.
+
+**subtitulos**
+- `subtitulo`: id, fichero_id, idioma, tipo (`externo`|`interno`), proveedor, puntuacion, ruta, forzado, creado.
 
 **sistema**
 - `trabajo`: ver §5.
@@ -195,9 +202,15 @@ async with reservar(sesion, indexador_id, tipo="consulta", origen="busqueda") as
 - Si falta intervalo mínimo y la espera es ≤ `espera_max` (por defecto 60 s), espera; si no, lanza `PresupuestoAgotado(libre_desde=datetime)`.
 - La llamada queda registrada (`indexadores.llamada`) antes de salir a la red: una petición que se cuelga también cuenta.
 - `indexador.activo = false` → `PresupuestoAgotado` inmediato.
-- Ajuste global opcional `indexadores.pausa_global` (true/false) en `sistema.ajuste`: corta todo.
+- Ajustes globales en `sistema.ajuste`:
+  - `indexadores.pausa_global` (true/false): corta todo.
+  - `indexadores.presupuesto_global` `{"ventana_segundos","max_consultas","max_grabs","intervalo_min_segundos"}`: límite sumando todos los indexadores, comprobado con un advisory lock global además del de cada indexador.
+- El jitter aleatorio del perfil `usuario` lo pone el adaptador antes de `reservar()`.
 
-Valores por defecto al crear un indexador sin presupuestos: 1 día, 300 consultas, 10 grabs, 2 s de intervalo (igual que hoy en Prowlarr).
+Presupuesto por defecto al crear un indexador sin presupuestos (`gobernador.PRESUPUESTO_DEFECTO`):
+- `automatismo`: 1 día, 300 consultas, 10 grabs, 2 s de intervalo (igual que hoy en Prowlarr).
+- `usuario`: 1 día, 60 consultas, 5 grabs, 20 s de intervalo.
+- `ecoarr` (se identifica honestamente como `EcoARR/<ecoarr.__version__>`, sin RSS): 1 día, 30 consultas, 5 grabs, 30 s de intervalo.
 
 ## 7. Secretos
 
