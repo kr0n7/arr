@@ -9,8 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ecoarr.models import Ajuste
 
 DEFECTOS: dict[str, Any] = {
-    # Huella de Prowlarr: se rellena con la captura de la fase 0, nunca a ojo.
-    "indexadores.prowlarr_user_agent": None,
+    # Huella de Prowlarr del NAS (15-12-2026, API local system/status, solo lectura):
+    # version 3.1.0.5799, osName alpine, osVersion 3.24.4 (linuxserver 3.1.0.5799-ls172).
+    # Formato de UserAgentBuilder.cs. Sin confirmar byte a byte con una captura.
+    "indexadores.prowlarr_user_agent": "Prowlarr/3.1.0.5799 (alpine 3.24.4)",
     "descargas.carpeta": "/volume1/plex/downloads",
     "descargas.mapeo_rutas": {"remota": "/volume1/plex", "local": "/volume1/plex"},
     "descargas.quitar_tras_seed": True,

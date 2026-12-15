@@ -175,3 +175,11 @@ def test_perfil_usuario_exige_cabeceras():
     cfg.cabeceras = {"User-Agent": "Mozilla/5.0 X", "Accept-Language": "es-ES,es;q=0.9"}
     h = construir_huella(cfg, None)
     assert h.referer == "https://x/" and h.jitter_segundos > 0 and "Accept" in h.cabeceras
+
+
+async def test_probar_unionfansub_son_tres_peticiones():
+    a, g, res = uf(responder_uf)
+    resumen = await a.probar()
+    assert resumen.startswith("OK: 1 filas, 1 con tamaño y seeders")
+    assert [l.tipo for l in res.llamadas] == ["login", "login", "prueba"]
+    assert len(g.peticiones) == 3

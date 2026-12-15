@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from ecoarr import ajustes_app, eventos
 from ecoarr.catalogo import parsear_release
 from ecoarr.jobs import Contexto, ErrorDefinitivo, encolar, periodico, trabajo
-from ecoarr.models import Descarga, Episodio, Fichero, Obra, Peticion, Release, Subtitulo, Temporada
+from ecoarr.models import Descarga, Episodio, Indexador, Fichero, Obra, Peticion, Release, Subtitulo, Temporada
 from ecoarr.secretos import secreto
 
 from . import plex
@@ -52,7 +52,13 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
                 t = torrents.get(d.hash.lower())
                 release = await s.get(Release, d.release_id) if d.release_id else None
                 seed_min = (release.parseo or {}).get("_seed_minimo") if release else None
-                paso = siguiente_paso(d.estado, t, regla, seed_min, quitar)
+                regla_d = regla
+                if d.indexador_id:
+                    idx = await s.get(Indexador, d.indexador_id)
+                    ratio = (idx.ajustes or {}).get("seed_ratio") if idx else None
+                    if ratio is not None:  # en Prowlarr: seedRatio del indexador (HD-Olimpo = 2)
+                        regla_d = ReglaSeed(float(ratio), regla.segundos_minimos, regla.basta_una)
+                paso = siguiente_paso(d.estado, t, regla_d, seed_min, quitar)
                 if t:
                     d.progreso, d.ratio, d.segundos_seed = t.progreso, t.ratio, t.segundos_seed
                     d.carpeta = t.carpeta

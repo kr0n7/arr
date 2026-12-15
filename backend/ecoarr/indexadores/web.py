@@ -279,19 +279,25 @@ class MotorWeb(Adaptador):
         return Descarga(torrent=r.content)
 
     async def probar(self) -> str:
-        """Login (si hace falta) + comprobación de sesión + 1 búsqueda vacía."""
+        """Login (si hace falta) + 1 búsqueda vacía (lo último publicado).
+
+        La comprobación de sesión se hace sobre esa misma respuesta (selector de
+        prueba), así que son 1 petición sin login, 2 con login `post` y 3 con
+        `formulario`. Devuelve un resumen con lo que se ha podido leer."""
         await self.login(Origen.MANUAL)
-        prueba = self.p.login.prueba
-        if prueba:
-            r = await self.cliente.peticion(
-                "GET", self._abs(prueba.ruta), tipo=TipoLlamada.PRUEBA, origen=Origen.MANUAL,
-                seguir_redirecciones=True,
-            )
-            if LexborHTMLParser(r.text).css_first(css(prueba.selector)) is None:
-                raise ErrorLogin("La sesión no es válida (no aparece el selector de prueba)")
-            return "OK: sesión válida"
-        res = await self.buscar(Consulta(origen=Origen.MANUAL, prueba=True))
-        return f"OK: {len(res)} resultados"
+        url, datos = self.url_busqueda(Consulta(origen=Origen.MANUAL, prueba=True))
+        r = await self.cliente.peticion(self.p.busqueda.metodo.upper(), url, tipo=TipoLlamada.PRUEBA,
+                                        origen=Origen.MANUAL, datos=datos or None)
+        if self._necesita_login(r):
+            raise ErrorLogin(f"La sesión no es válida tras el login (HTTP {r.status_code})")
+        if r.status_code >= 400:
+            raise ErrorIndexador(f"{self.cfg.nombre} HTTP {r.status_code}")
+        res = self.parsear(r.text)
+        if not res:
+            raise ErrorIndexador("Sesión válida, pero los selectores no leen ninguna fila")
+        completos = sum(1 for x in res if x.tamano and x.seeders is not None)
+        return (f"OK: {len(res)} filas, {completos} con tamaño y seeders. "
+                f"Ejemplo: {res[0].titulo[:80]} | {res[0].enlace_descarga}")
 
 
 class PuntoTorrent(MotorWeb):
