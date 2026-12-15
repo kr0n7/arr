@@ -50,6 +50,9 @@ class Episodio(BaseModel):
     fecha_emision: date | None = None
     duracion_min: int | None = None
     imagen: str | None = None
+    # Solo en episodios de un episode group: el episodio TMDB real al que apunta.
+    tmdb_temporada: int | None = None
+    tmdb_numero: int | None = None
 
 
 class Temporada(BaseModel):

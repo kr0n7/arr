@@ -10,7 +10,8 @@ from ecoarr.jobs import Contexto, ErrorDefinitivo, trabajo
 from ecoarr.models import catalogo as m
 
 from .modelos import TipoObra
-from .repositorio import absolutos_desde_grupo, absolutos_secuenciales, guardar_obra, guardar_temporada
+from .numeracion import absolutos_desde_grupo, absolutos_secuenciales
+from .repositorio import guardar_obra, guardar_temporada
 from .tmdb import NoEncontrado
 from .dependencias import catalogo_global
 

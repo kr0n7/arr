@@ -106,8 +106,13 @@ class FalsoTMDB:
             return httpx.Response(200, json={"movie_results": [], "tv_results": _busqueda_series("inspector gadget", None)})
         if ruta == "/tv/episode_group/grp1":
             return httpx.Response(200, json={"groups": [
-                {"order": 1, "episodes": [{"order": 0, "name": "A"}, {"order": 1, "name": "B"}]},
-                {"order": 2, "episodes": [{"order": 0, "name": "C"}]},
+                {"order": 0, "name": "Specials", "episodes": [
+                    {"order": 0, "name": "Corto", "season_number": 0, "episode_number": 1}]},
+                {"order": 1, "name": "Season 1", "episodes": [
+                    {"order": 0, "name": "A", "season_number": 1, "episode_number": 1},
+                    {"order": 1, "name": "B", "season_number": 1, "episode_number": 2}]},
+                {"order": 2, "name": "Season 2", "episodes": [
+                    {"order": 0, "name": "C", "season_number": 1, "episode_number": 3}]},
             ]})
         return httpx.Response(404, json={"status_message": "not found"})
 

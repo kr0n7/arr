@@ -253,6 +253,18 @@ def temporada_desde_tmdb(datos: dict) -> Temporada:
                      num_episodios=len(eps), poster=url_imagen(datos.get("poster_path")), episodios=eps)
 
 
+_RX_ESPECIALES = re.compile(r"special|especial|extra|ova|omake", re.IGNORECASE)
+_RX_NUM_GRUPO = re.compile(r"(?:season|temporada|part|parte|cour|s)\s*(\d{1,3})", re.IGNORECASE)
+
+
+def numero_de_grupo(nombre: str, orden: int) -> int:
+    if _RX_ESPECIALES.search(nombre):
+        return 0
+    if m := _RX_NUM_GRUPO.search(nombre):
+        return int(m.group(1))
+    return orden
+
+
 # --- Servicio ----------------------------------------------------------------
 
 LISTADOS = {
@@ -285,17 +297,23 @@ class Catalogo:
         return temporada_desde_tmdb(await self.tmdb.temporada(tmdb_id, numero))
 
     async def episodios_por_grupo(self, grupo_id: str) -> list[Episodio]:
-        """Episodios en el orden de un episode group (p. ej. absoluto para anime).
-        `temporada` = número de grupo, `numero` = orden dentro del grupo,
-        `absoluto` = posición global."""
+        """Episodios en el orden de un episode group de TMDB.
+
+        `temporada` = temporada del grupo (número sacado del nombre «Season 2» /
+        «Temporada 2»; «Specials»/«Especiales» = 0; si no, su orden),
+        `numero` = posición dentro del grupo, `absoluto` = posición global sin
+        especiales, `tmdb_temporada`/`tmdb_numero` = episodio TMDB real."""
         datos = await self.tmdb.grupo_episodios(grupo_id)
         res: list[Episodio] = []
         absoluto = 0
         for g in sorted(datos.get("groups", []), key=lambda g: g.get("order", 0)):
-            for e in sorted(g.get("episodes", []), key=lambda e: e.get("order", 0)):
-                absoluto += 1
-                res.append(Episodio(temporada=g.get("order", 0), numero=e.get("order", 0) + 1, absoluto=absoluto,
-                                    titulo=e.get("name"), fecha_emision=_fecha(e.get("air_date"))))
+            num = numero_de_grupo(g.get("name", ""), g.get("order", 0))
+            for i, e in enumerate(sorted(g.get("episodes", []), key=lambda e: e.get("order", 0))):
+                if num > 0:
+                    absoluto += 1
+                res.append(Episodio(temporada=num, numero=i + 1, absoluto=absoluto if num > 0 else None,
+                                    titulo=e.get("name"), fecha_emision=_fecha(e.get("air_date")),
+                                    tmdb_temporada=e.get("season_number"), tmdb_numero=e.get("episode_number")))
         return res
 
     # Listados
