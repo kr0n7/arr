@@ -17,8 +17,9 @@ jobs:
         image: postgres:17
         env:
           POSTGRES_USER: ecoarr
-          POSTGRES_PASSWORD: ecoarr
           POSTGRES_DB: ecoarr_test
+          # BD efímera de CI, sin contraseña (solo accesible desde el runner)
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U ecoarr" --health-interval 5s --health-timeout 5s --health-retries 10
@@ -34,10 +35,10 @@ jobs:
       - name: Migraciones al día con los modelos
         run: alembic upgrade head && alembic check
         env:
-          ECOARR_BD_URL: postgresql+asyncpg://ecoarr:ecoarr@localhost:5432/ecoarr_test
+          ECOARR_BD_URL: postgresql+asyncpg://ecoarr@localhost:5432/ecoarr_test
       - run: pytest -q
         env:
-          ECOARR_BD_URL: postgresql+asyncpg://ecoarr:ecoarr@localhost:5432/ecoarr_test
+          ECOARR_BD_URL: postgresql+asyncpg://ecoarr@localhost:5432/ecoarr_test
 
   imagen:
     needs: backend
