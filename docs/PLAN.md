@@ -49,6 +49,8 @@ Cómo lo resuelve Eco ARR:
 - `usuario`: para trackers que no admiten Prowlarr. Cabeceras de navegador configurables (User-Agent y Accept-Language del navegador que uses tú, Referer de la propia web), sesión con la cookie de tu login y un ritmo más conservador que el del automatismo: sin RSS fijo cada 30 min, intervalos con margen y límites diarios más bajos.
 - Límite honesto: este perfil solo cambia cabeceras y ritmo. No ejecuta JavaScript, no descarga recursos de la página, no iguala la huella TLS de un navegador ni resuelve captchas o Cloudflare. Un tracker con detección básica no lo distingue; uno con detección seria, sí. Si el tracker prohíbe herramientas automáticas, usarlo va contra sus normas y el riesgo es el baneo de la cuenta. La decisión es tuya en cada indexador, y la web lo marca claramente.
 
+**UnionFansub (caso real).** Bloquea Prowlarr con un 403. Su administrador explica que lo bloqueó por su forma de indexar, abusiva por volumen («cientos conectados todo el tiempo»), y que otra herramienta que no lo sea no supondría problema. Por eso para UnionFansub el perfil no debe disfrazarse de navegador: debe ser **un cliente propio identificado (`EcoARR/<versión>`) y de bajo impacto**. Sin RSS periódico, solo búsquedas bajo demanda (petición o episodio nuevo), caché de resultados, un límite diario bajo y un intervalo mínimo amplio entre consultas. Así cumple lo que pide el tracker y no depende de pasar desapercibido. Lo implementa el hilo «Construir indexadores y descargas».
+
 ## 4. Arquitectura
 
 ```
@@ -144,5 +146,4 @@ Proxy inverso de DSM con HTTPS, o VPN.
 
 ## 10. Decisiones abiertas
 
-1. ¿Qué tracker pendiente quieres añadir con el perfil `usuario`? Hace falta su web (y si tiene API) para diseñar su adaptador.
-2. ¿Quieres poder pedir música o libros en el futuro? Hoy lo dejo fuera.
+1. ¿Quieres poder pedir música o libros en el futuro? Hoy lo dejo fuera.
