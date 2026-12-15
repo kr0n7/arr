@@ -36,7 +36,8 @@ class MapaTemporadas(BaseModel):
     """Se guarda como JSON por obra (y opcionalmente por indexador)."""
 
     tramos: list[Tramo] = Field(default_factory=list)
-    origen: str = "manual"  # "manual" | "grupo:<id>"
+    origen: str = "manual"  # "manual" | "tvdb" | "grupo:<id>"
+    revisar: str | None = None  # aviso si las fuentes no cuadran
 
     # --- Construcción -----------------------------------------------------
     @classmethod
@@ -68,6 +69,36 @@ class MapaTemporadas(BaseModel):
         mapa = cls(tramos=sorted(tramos.values(), key=lambda t: t.desde), origen=f"grupo:{grupo_id}")
         mapa.validar()
         return mapa
+
+    @classmethod
+    def desde_tvdb(cls, episodios_tvdb: list[Episodio], total_tmdb: int | None = None) -> MapaTemporadas:
+        """Temporadas oficiales de TVDB → tramos de absolutos.
+
+        Se asume el mismo orden de emisión en TMDB y TVDB (sin especiales):
+        el episodio n-ésimo oficial es el n-ésimo de TMDB. Si los totales no
+        cuadran, `revisar` lo marca para que se vea en la web."""
+        oficiales = sorted((e for e in episodios_tvdb if e.temporada > 0), key=lambda e: (e.temporada, e.numero))
+        tramos: dict[int, Tramo] = {}
+        for n, e in enumerate(oficiales, start=1):
+            t = tramos.get(e.temporada)
+            if t is None:
+                tramos[e.temporada] = Tramo(temporada=e.temporada, desde=n, hasta=n, primer_episodio=e.numero)
+            else:
+                t.hasta = n
+        mapa = cls(tramos=sorted(tramos.values(), key=lambda t: t.desde), origen="tvdb")
+        if total_tmdb is not None and total_tmdb != len(oficiales):
+            mapa.revisar = f"TVDB tiene {len(oficiales)} episodios y TMDB {total_tmdb}"
+        mapa.validar()
+        return mapa
+
+    def es_trivial(self, temporadas_tmdb: dict[int, int]) -> bool:
+        """True si el mapa coincide con las temporadas de TMDB (no hace falta)."""
+        n, esperado = 0, []
+        for numero in sorted(k for k in temporadas_tmdb if k > 0):
+            esperado.append((numero, n + 1, n + temporadas_tmdb[numero]))
+            n += temporadas_tmdb[numero]
+        return [(t.temporada, t.desde, t.hasta) for t in self.tramos] == esperado and \
+            all(t.primer_episodio == 1 for t in self.tramos)
 
     @classmethod
     def desde_texto(cls, texto: str) -> MapaTemporadas:

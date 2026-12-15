@@ -20,7 +20,6 @@ from ecoarr.models import catalogo as m
 
 from .modelos import Obra, OrigenAlias, ResultadoBusqueda, Temporada, TipoObra
 
-from .numeracion import absolutos_desde_grupo, absolutos_secuenciales  # noqa: F401 (reexport)
 
 UMBRAL_TRGM = 0.35
 

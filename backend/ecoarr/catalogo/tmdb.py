@@ -192,5 +192,13 @@ class ClienteTMDB:
         return await self.get(f"/find/{id_externo}", external_source=fuente)
 
 
+def _fecha_iso(valor: str | None):
+    from datetime import date
+    try:
+        return date.fromisoformat(valor[:10]) if valor else None
+    except ValueError:
+        return None
+
+
 def url_imagen(ruta: str | None, tamano: str = "w500") -> str | None:
     return f"{URL_IMAGENES}/{tamano}{ruta}" if ruta else None

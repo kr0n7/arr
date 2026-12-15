@@ -51,6 +51,33 @@ TEMPORADA_1 = {
 }
 
 
+# «Los diarios de la boticaria» en pequeño: TMDB 1 temporada (6 eps aquí,
+# 60 en la realidad) y grupo «Seasons» con 3 temporadas oficiales.
+BOTICARIA = {
+    "id": 220542, "name": "Los diarios de la boticaria", "original_name": "薬屋のひとりごと",
+    "original_language": "ja", "first_air_date": "2023-10-22", "overview": "Maomao...", "popularity": 50.0,
+    "status": "Returning Series", "genres": [{"id": 16, "name": "Animación"}],
+    "external_ids": {"tvdb_id": 425939},
+    "alternative_titles": {"results": [{"iso_3166_1": "US", "title": "The Apothecary Diaries", "type": ""}]},
+    "translations": {"translations": []},
+    "seasons": [{"season_number": 0, "name": "Especiales", "episode_count": 1},
+                {"season_number": 1, "name": "Temporada 1", "episode_count": 6, "air_date": "2023-10-22"}],
+    "episode_groups": {"results": [
+        {"id": "seasons", "name": "Seasons", "type": 6, "episode_count": 7},
+        {"id": "cours", "name": "Cours", "type": 7, "episode_count": 6}]},
+}
+BOTICARIA_T0 = {"season_number": 0, "name": "Especiales", "episodes": [
+    {"season_number": 0, "episode_number": 1, "name": "Corto", "air_date": "2023-11-01"}]}
+BOTICARIA_T1 = {"season_number": 1, "name": "Temporada 1", "episodes": [
+    {"season_number": 1, "episode_number": n, "name": f"Ep {n}", "air_date": f"2024-01-{n:02d}"} for n in range(1, 7)]}
+BOTICARIA_GRUPO = {"groups": [
+    {"order": 0, "name": "Specials", "episodes": [{"order": 0, "season_number": 0, "episode_number": 1}]},
+    *[{"order": t, "name": f"Season {t}", "episodes": [
+        {"order": i, "name": f"Ep {n}", "season_number": 1, "episode_number": n}
+        for i, n in enumerate(range(2 * t - 1, 2 * t + 1))]} for t in (1, 2, 3)],
+]}
+
+
 def _busqueda_peliculas(query: str, year: str | None):
     q = query.lower()
     if year and year not in ("2001", "2002"):
@@ -92,12 +119,22 @@ class FalsoTMDB:
             return httpx.Response(200, json=SERIE_INSPECTOR)
         if ruta == "/tv/1000/season/1":
             return httpx.Response(200, json=TEMPORADA_1)
+        if ruta == "/tv/220542":
+            return httpx.Response(200, json=BOTICARIA)
+        if ruta == "/tv/220542/season/0":
+            return httpx.Response(200, json=BOTICARIA_T0)
+        if ruta == "/tv/220542/season/1":
+            return httpx.Response(200, json=BOTICARIA_T1)
+        if ruta == "/tv/episode_group/seasons":
+            return httpx.Response(200, json=BOTICARIA_GRUPO)
         if ruta.startswith("/trending/"):
             return httpx.Response(200, json={"results": [
                 {**_busqueda_peliculas("lord of the rings", None)[0], "media_type": "movie"},
                 {**_busqueda_series("inspector gadget", None)[0], "media_type": "tv"},
                 {"id": 5, "name": "Persona", "media_type": "person"},
             ]})
+        if ruta in ("/movie/upcoming", "/movie/popular", "/tv/on_the_air", "/tv/popular"):
+            return httpx.Response(200, json={"results": [], "total_pages": 1, "total_results": 0})
         if ruta == "/movie/now_playing":
             assert p["region"] == "ES"
             return httpx.Response(200, json={"results": _busqueda_peliculas("lord of the rings", None)})

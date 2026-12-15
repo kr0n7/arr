@@ -150,14 +150,24 @@ def resumen_desde_tmdb(item: dict, tipo: TipoObra) -> ResultadoBusqueda:
         fondo=url_imagen(item.get("backdrop_path"), "w1280"),
         popularidad=item.get("popularity") or 0.0,
         nota=item.get("vote_average"),
+        anime=es_anime(item),
     )
+
+
+ANIMACION = 16
+
+
+def es_anime(item: dict) -> bool:
+    """Animación + idioma original japonés (TMDB no tiene género «anime»)."""
+    generos = set(item.get("genre_ids") or []) | {g.get("id") for g in item.get("genres") or []}
+    return ANIMACION in generos and item.get("original_language") == "ja"
 
 
 def resumen_de_obra(obra: Obra, en_biblioteca: bool = False) -> ResultadoBusqueda:
     return ResultadoBusqueda(
         tmdb_id=obra.tmdb_id, tipo=obra.tipo, titulo=obra.titulo, titulo_original=obra.titulo_original,
         anio=obra.anio, sinopsis=obra.sinopsis, poster=obra.poster, fondo=obra.fondo,
-        popularidad=obra.popularidad, nota=obra.nota, en_biblioteca=en_biblioteca,
+        popularidad=obra.popularidad, nota=obra.nota, en_biblioteca=en_biblioteca, anime=obra.anime,
     )
 
 
@@ -219,7 +229,7 @@ def obra_desde_tmdb(datos: dict, tipo: TipoObra) -> Obra:
         fecha=_fecha(datos.get("release_date" if pelicula else "first_air_date")),
         sinopsis=_sinopsis(datos, pelicula), poster=base.poster, fondo=base.fondo,
         popularidad=base.popularidad, nota=base.nota,
-        generos=[g["name"] for g in datos.get("genres", [])], estado=datos.get("status"),
+        generos=[g["name"] for g in datos.get("genres", [])], estado=datos.get("status"), anime=base.anime,
         duracion_min=duracion,
         ids=IdsExternos(imdb=ext.get("imdb_id") or datos.get("imdb_id"), tvdb=ext.get("tvdb_id")),
         alias=construir_alias(base.titulo, base.titulo_original, datos.get("original_language"),

@@ -14,27 +14,42 @@ IMDb y TVDB solo se guardan como ids externos (`obra.ids_externos`), nunca como 
 | Solo se compara con un título | Alias por obra: es-ES, original, alternativos (ES, MX, AR, US, GB) y traducciones (es, en, ca, eu, gl). Lo que ya está en la biblioteca aparece aunque se busque por cualquier alias |
 | Sinopsis vacía en español | Respaldo: otra traducción española y, si no hay, la inglesa |
 | Parser de la scene inglesa | Parser propio para nombres españoles (abajo) |
-| Numeración TMDB vs TVDB (anime, Ranma ½) | `orden_episodios`: `emision`, `absoluto` (episode group absoluto de TMDB o secuencial) o `grupo:<id>` |
+| Temporadas oficiales distintas de TMDB (anime) | Mapa de temporadas por obra (abajo): TVDB solo para numeración, TMDB sigue de catálogo |
+
+## Temporadas oficiales (modelo híbrido TMDB + TVDB)
+
+Caso real, comprobado en themoviedb.org el 15-12-2026: «Los diarios de la boticaria» (TMDB 220542) tiene en TMDB **una** temporada de 60 episodios más 62 especiales; oficialmente (y en los trackers) son 3 temporadas. TMDB tiene dos episode groups: «Seasons» (Producción: Specials, Season 1, 2 y 3) y «Cours» (TV: 4 cours de 12).
+
+- Cada episodio TMDB lleva `numero_absoluto` (orden de emisión sin especiales).
+- Cada serie puede tener `catalogo.obra.mapa_temporadas` (migración `0002_catalogo_mapa`): tramos «temporada oficial → rango de absolutos», p. ej. `1: 1-24`, `2: 25-48`, `3: 49-60`.
+- Origen del mapa, por prioridad: **manual** (editable en `PUT /catalogo/obras/{id}/mapa-temporadas`, nunca se sobrescribe) → **TVDB** (`/series/{tvdb_id}/episodes/official`, por el `tvdb_id` de los external_ids de TMDB; necesita `[tvdb] apikey` y `pin` si la clave es de suscriptor) → **grupo «Seasons» de TMDB** (los «Cours», arcos, DVD y absoluto no se eligen solos). Si el mapa coincide con las temporadas de TMDB no se guarda.
+- Si TVDB y TMDB no tienen el mismo número de episodios, el mapa lleva `revisar` con el motivo.
+- `numeracion.episodios_tmdb_de_release(info, indice, mapa)`: «Temporada 2 Cap.205» → TMDB S01E29. `numero_en_tracker(...)`: el inverso, para consultas con sufijo.
+- IMDb: solo `ids.imdb` desde TMDB, para indexadores que buscan por id. Sin scraping.
 
 ## API (`/api/v1/catalogo`, ámbito `lectura`)
 
 | Ruta | Respuesta |
 |---|---|
+| `GET /catalogo/novedades` | `[{"id", "titulo", "items": [ResultadoBusqueda]}]` (tendencias, cines, series en emisión, próximamente, populares) |
 | `GET /catalogo/buscar?q=&tipo=&anio=&limite=20` | `{"items": [ResultadoBusqueda], "total", "limite", "desplazamiento"}` |
 | `GET /catalogo/tendencias?tipo=&ventana=day\|week&pagina=1` | `Pagina` |
 | `GET /catalogo/listados` | claves: `cines`, `proximamente`, `peliculas_populares`, `series_en_emision`, `series_hoy`, `series_populares` |
 | `GET /catalogo/listados/{clave}?pagina=1` | `Pagina` |
-| `GET /catalogo/{pelicula\|serie}/{tmdb_id}` | `Obra` con alias, temporadas (sin episodios) y grupos de episodios |
+| `GET /catalogo/{pelicula\|serie}/{tmdb_id}` | `Ficha` = ResultadoBusqueda + `resumen, generos, duracion_min, fecha_estreno, en_emision, estado_tmdb, idioma_original, temporadas[{numero, nombre, episodios, fecha_emision, estado}], peticion_id, ids, alias, grupos_episodios` |
+| `GET /catalogo/obras/{obra_id}/mapa-temporadas` | `{"mapa", "texto"}` |
+| `PUT /catalogo/obras/{obra_id}/mapa-temporadas` `[A]` | `{"texto": "1: 1-24\n2: 25-48\n3: 49-"}`; vacío lo borra |
 | `GET /catalogo/serie/{tmdb_id}/temporada/{n}` | `Temporada` con episodios |
 | `GET /catalogo/parsear?nombre=` | `ReleaseInfo` (depuración) |
 
-`ResultadoBusqueda`: `tmdb_id, tipo, titulo, titulo_original, anio, sinopsis, poster, fondo, popularidad, nota, en_biblioteca, puntuacion, coincide_con`.
+`ResultadoBusqueda`: `tmdb_id, tipo, titulo, titulo_original, anio, sinopsis, poster, fondo, popularidad, nota, anime, en_biblioteca, obra_id, estado, puntuacion, coincide_con`.
+`estado`: `no_disponible | pedido | descargando | parcial | disponible` (parcial y disponible cuentan episodios emitidos y vigilados con fichero). `anime` = animación + japonés.
 `Pagina`: `items, pagina, total_paginas, total` (TMDB pagina de 20 en 20).
 Imágenes: URL completa de `image.tmdb.org` (`w500` pósters, `w1280` fondos, `w300` episodios).
 
 ## Trabajo de cola
 
-`catalogo.actualizar_obra` `{"obra_id"}`: refresca ficha y alias (los manuales se conservan), crea o actualiza temporadas y episodios sin tocar `vigilada`/`vigilado`, y rellena `numero_absoluto` según `orden_episodios`. Temporada 0 (especiales) nace no vigilada.
+`catalogo.actualizar_obra` `{"obra_id"}`: refresca ficha y alias (los manuales se conservan), crea o actualiza temporadas y episodios sin tocar `vigilada`/`vigilado`, rellena `numero_absoluto` (según `orden_episodios`: `emision`, `absoluto` o `grupo:<id>`) y recalcula el mapa de temporadas si no es manual. Temporada 0 (especiales) nace no vigilada.
 
 ## Para el hilo de indexadores
 
@@ -63,5 +78,5 @@ filtrar_releases(infos, obra, temporada=2, episodio=5)  # incluye packs de la te
 
 ## Tests
 
-`cd backend && python -m pytest tests/catalogo` (sin red: TMDB simulado con `httpx.MockTransport`).
-Los tests de `api.py`, `repositorio.py` y `trabajos.py` necesitan el esqueleto del núcleo (Postgres real) y van aparte.
+`cd backend && pytest tests/catalogo` (Postgres local como el resto del backend; TMDB y TVDB simulados con `httpx.MockTransport`, sin red).
+`ecoarr.texto.normalizar` delega en la normalización del catálogo para que `GET /obras?q=` y `alias.titulo_normalizado` usen la misma clave.

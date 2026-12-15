@@ -86,3 +86,18 @@ def test_elegir_grupo():
               GrupoEpisodios(id="c", nombre="Story arcs", tipo=5)]
     assert elegir_grupo_tracker(grupos).id == "seasons"
     assert elegir_grupo_tracker([g for g in grupos if g.id != "seasons"]) is None
+
+
+def test_desde_tvdb_boticaria():
+    tvdb = [Episodio(temporada=0, numero=1)]
+    for temporada, n in {1: 24, 2: 24, 3: 12}.items():
+        tvdb += [Episodio(temporada=temporada, numero=i) for i in range(1, n + 1)]
+    mapa = MapaTemporadas.desde_tvdb(tvdb, total_tmdb=60)
+    assert mapa.a_texto() == "1: 1-24\n2: 25-48\n3: 49-60" and mapa.revisar is None
+    assert not mapa.es_trivial({0: 62, 1: 60})
+    assert MapaTemporadas.desde_tvdb(tvdb, total_tmdb=58).revisar
+
+
+def test_mapa_trivial():
+    tvdb = [Episodio(temporada=t, numero=i) for t in (1, 2) for i in range(1, 11)]
+    assert MapaTemporadas.desde_tvdb(tvdb).es_trivial({1: 10, 2: 10})

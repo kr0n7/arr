@@ -80,6 +80,7 @@ class Obra(BaseModel):
     nota: float | None = None
     generos: list[str] = Field(default_factory=list)
     estado: str | None = None          # estado TMDB (Released, Returning Series, Ended...)
+    anime: bool = False
     duracion_min: int | None = None
     ids: IdsExternos = Field(default_factory=IdsExternos)
     alias: list[Alias] = Field(default_factory=list)
@@ -109,7 +110,10 @@ class ResultadoBusqueda(BaseModel):
     fondo: str | None = None
     popularidad: float = 0.0
     nota: float | None = None
+    anime: bool = False
     en_biblioteca: bool = False
+    obra_id: int | None = None
+    estado: str = "no_disponible"  # no_disponible | pedido | descargando | parcial | disponible
     puntuacion: float = 0.0  # relevancia calculada por la búsqueda
     coincide_con: str | None = None  # alias que ha dado la coincidencia
 
