@@ -1,0 +1,292 @@
+import { ApiError, type Api } from '../cliente.ts';
+import type {
+	Descarga, EstadoBiblioteca, EstadoPeticion, Evento, Ficha, ItemCatalogo, Paginado, Peticion, Token, Yo
+} from '../tipos.ts';
+import { normalizar } from '../../texto.ts';
+import { secciones, semillas, type Semilla } from './datos.ts';
+
+/**
+ * Backend simulado en el navegador, con el mismo contrato que /api/v1.
+ * Usuarios: demo (admin) e invitado (usuario); contraseña = nombre de usuario.
+ * Las peticiones nuevas avanzan solas: aprobada → buscando → descargando → disponible.
+ */
+
+/** Marca que el build real comprueba que NO aparece (ver vite.config.ts). */
+export const MARCA_MOCK = '__ECOARR_API_MOCK__';
+export const PISTA_DEMO = 'Modo demo: demo / demo (admin) o invitado / invitado.';
+
+const espera = (ms = 120) => new Promise((r) => setTimeout(r, ms));
+const pag = <T>(items: T[]): Paginado<T> => ({ items, total: items.length, limite: 200, desplazamiento: 0 });
+const iso = (t: number) => new Date(t).toISOString();
+
+/* ---------- acceso ---------- */
+// Demo sin credenciales guardadas: se entra con contraseña igual al nombre de usuario.
+const USUARIOS: Yo[] = [
+	{ id: 1, usuario: 'demo', rol: 'admin', ambito: 'admin' },
+	{ id: 2, usuario: 'invitado', rol: 'usuario', ambito: 'peticiones' }
+];
+const CLAVE = 'ecoarr_mock_sesion';
+function actual(): Yo {
+	const id = Number(sessionStorage.getItem(CLAVE));
+	const u = USUARIOS.find((x) => x.id === id);
+	if (!u) throw new ApiError(401, 'no_autenticado', 'No autenticado');
+	return { ...u };
+}
+const tokens: Token[] = [];
+
+/* ---------- peticiones con ciclo simulado ---------- */
+interface Interna {
+	p: Omit<Peticion, 'estado'>;
+	t0: number;
+	fijo?: { estado: EstadoPeticion; progreso?: number; eventos: [number, string, EstadoPeticion][] };
+	indexador: string;
+	tamano: number;
+}
+const FASES: [number, EstadoPeticion, string][] = [
+	[0, 'aprobada', 'Petición aprobada automáticamente.'],
+	[2, 'buscando', 'Buscando releases (dentro del presupuesto del indexador).'],
+	[6, 'descargando', 'Magnet enviado a Transmission.'],
+	[46, 'disponible', 'Importada a la biblioteca.']
+];
+const peticiones: Interna[] = [];
+let sigId = 1;
+
+const semilla = (tipo: string, id: number) => semillas.find((x) => x.tipo === tipo && x.tmdb_id === id);
+const raiz = (s: Semilla) => (s.anime ? 'Anime/' : '') + (s.tipo === 'pelicula' ? 'Peliculas' : 'Series');
+
+function crear(s: Semilla, usuario: Yo, temporadas: number[] | null, t0: number, fijo?: Interna['fijo']): Interna {
+	const id = sigId++;
+	const i: Interna = {
+		t0,
+		fijo,
+		indexador: id % 2 ? 'HD-Olimpo' : 'PuntoTorrent',
+		tamano: (s.tipo === 'pelicula' ? 2.4 + (s.tmdb_id % 5) : 6.6 * (temporadas?.length ?? 1)) * 1024 ** 3,
+		p: {
+			id, obra_id: s.tmdb_id, usuario_id: usuario.id, usuario: usuario.usuario, motivo: null, temporadas: temporadas ?? [],
+			creada: iso(t0), actualizada: iso(t0), aprobada_por: usuario.rol === 'admin' ? usuario.id : null,
+			aprobada_en: usuario.rol === 'admin' ? iso(t0) : null,
+			obra: { id: s.tmdb_id, tmdb_id: s.tmdb_id, tipo: s.tipo, titulo: s.titulo, anio: s.anio, poster: null, raiz: raiz(s) }
+		}
+	};
+	peticiones.push(i);
+	return i;
+}
+
+function fase(i: Interna) {
+	if (i.fijo) return { estado: i.fijo.estado, progreso: i.fijo.progreso ?? (i.fijo.estado === 'disponible' ? 1 : 0), seg: 0 };
+	const seg = (Date.now() - i.t0) / 1000;
+	let estado: EstadoPeticion = 'aprobada';
+	for (const [desde, e] of FASES) if (seg >= desde) estado = e;
+	const progreso = estado === 'descargando' ? Math.min(0.99, (seg - 6) / 40) : estado === 'disponible' ? 1 : 0;
+	return { estado, progreso, seg };
+}
+
+function materializar(i: Interna): Peticion {
+	const f = fase(i);
+	return { ...i.p, estado: f.estado, actualizada: iso(Date.now()) };
+}
+
+function descargaDe(i: Interna): Descarga | null {
+	const f = fase(i);
+	if (f.estado !== 'descargando' && f.estado !== 'disponible') return null;
+	const s = semilla(i.p.obra!.tipo, i.p.obra!.tmdb_id)!;
+	const nombre = s.titulo.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/\.+$/, '')
+		+ (s.tipo === 'serie' ? `.S${String(i.p.temporadas?.[0] ?? 1).padStart(2, '0')}` : `.${s.anio}`) + '.1080p.WEB-DL.ES-EN.x264';
+	const bajando = f.estado === 'descargando';
+	const vel = bajando ? (i.fijo ? 4.2 * 1024 ** 2 : i.tamano / 40) : 0;
+	return {
+		id: i.p.id, hash: (i.p.id * 2654435761).toString(16).padStart(40, '0'), obra_id: i.p.obra_id, episodio_id: null,
+		indexador_id: i.indexador === 'HD-Olimpo' ? 1 : 2, nombre, estado: bajando ? 'descargando' : 'sembrando',
+		progreso: f.progreso, ratio: bajando ? 0.1 : 1.2, etiqueta: 'ecoarr', creado: i.p.creada, actualizado: iso(Date.now()),
+		tamano: i.tamano, velocidad_bps: vel, eta_segundos: bajando ? Math.round((i.tamano * (1 - f.progreso)) / vel) : null
+	};
+}
+
+function eventosDe(i: Interna): Evento[] {
+	const lista: [number, string, EstadoPeticion | 'pendiente'][] = i.fijo
+		? i.fijo.eventos
+		: FASES.filter(([d]) => fase(i).seg >= d).map(([d, e, m]) => [i.t0 + d * 1000, m, e]);
+	const nombre = i.p.obra!.titulo;
+	return [[i.t0, `Petición creada por ${i.p.usuario}.`, 'pendiente'] as const, ...lista]
+		.map(([t, m, e], n) => ({
+			id: i.p.id * 100 + n, tipo: `peticion.${e}`, nivel: e === 'fallida' ? 'error' : 'info', mensaje: m,
+			obra_id: i.p.obra_id, datos: { peticion_id: i.p.id, titulo: nombre }, fecha: iso(t)
+		}) as Evento)
+		.reverse();
+}
+
+(function sembrar() {
+	const ahora = Date.now();
+	const min = (m: number) => ahora - m * 60_000;
+	const demo = { ...USUARIOS[0] }, inv = { ...USUARIOS[1] };
+	crear(semilla('pelicula', 1011)!, demo, null, min(90), {
+		estado: 'buscando',
+		eventos: [[min(90), 'Petición aprobada automáticamente.', 'aprobada'], [min(85), 'Presupuesto horario agotado en HD-Olimpo. Reintento a las ' + new Date(min(-25)).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + '.', 'buscando']]
+	});
+	crear(semilla('pelicula', 1007)!, demo, null, min(25), {
+		estado: 'descargando', progreso: 0.63,
+		eventos: [[min(25), 'Petición aprobada automáticamente.', 'aprobada'], [min(24), 'Buscando releases.', 'buscando'], [min(18), 'Magnet enviado a Transmission.', 'descargando']]
+	});
+	crear(semilla('pelicula', 1008)!, demo, null, min(60 * 72), { estado: 'disponible', eventos: [[min(60 * 72 - 40), 'Importada a la biblioteca.', 'disponible']] });
+	crear(semilla('serie', 2009)!, inv, [1], min(300), { estado: 'fallida', eventos: [[min(290), 'Sin releases que cumplan el perfil de calidad.', 'fallida']] });
+	crear(semilla('serie', 2010)!, inv, [1, 2], min(12), { estado: 'pendiente', eventos: [] });
+})();
+
+// Persistencia de la demo: las peticiones creadas sobreviven a recargas (sessionStorage).
+const CLAVE_PET = 'ecoarr_mock_peticiones';
+type Guardada = { tipo: string; tmdb_id: number; usuario: number; temporadas: number[] | null; t0: number; fijo?: Interna['fijo'] };
+const SEMBRADAS = peticiones.length;
+function guardar() {
+	const g: Guardada[] = peticiones.slice(SEMBRADAS).map((i) => ({ tipo: i.p.obra!.tipo, tmdb_id: i.p.obra!.tmdb_id, usuario: i.p.usuario_id, temporadas: i.p.temporadas, t0: i.t0, fijo: i.fijo }));
+	sessionStorage.setItem(CLAVE_PET, JSON.stringify(g));
+}
+for (const g of JSON.parse(sessionStorage.getItem(CLAVE_PET) ?? '[]') as Guardada[]) {
+	const s = semilla(g.tipo, g.tmdb_id);
+	const u = USUARIOS.find((x) => x.id === g.usuario);
+	if (s && u) crear(s, u, g.temporadas, g.t0, g.fijo);
+}
+
+/* ---------- catálogo ---------- */
+const ACTIVOS: EstadoPeticion[] = ['pendiente', 'aprobada', 'buscando', 'descargando'];
+const ultimaDe = (tipo: string, id: number) => [...peticiones].reverse().find((i) => i.p.obra?.tipo === tipo && i.p.obra?.tmdb_id === id);
+
+function estadoBiblioteca(s: Semilla): EstadoBiblioteca {
+	const i = ultimaDe(s.tipo, s.tmdb_id);
+	if (i) {
+		const e = fase(i).estado;
+		if (e === 'disponible') return s.tipo === 'serie' && s.estado !== 'disponible' ? 'parcial' : 'disponible';
+		if (e === 'descargando') return 'descargando';
+		if (ACTIVOS.includes(e)) return 'pedido';
+	}
+	return s.estado;
+}
+
+function item(s: Semilla): ItemCatalogo {
+	return {
+		tmdb_id: s.tmdb_id, tipo: s.tipo, titulo: s.titulo, titulo_original: s.titulo_original, anio: s.anio,
+		poster: null, fondo: null, nota: s.nota, obra_id: s.estado !== 'no_disponible' || ultimaDe(s.tipo, s.tmdb_id) ? s.tmdb_id : null,
+		estado: estadoBiblioteca(s), anime: !!s.anime
+	};
+}
+
+function puntuar(s: Semilla, q: string): number {
+	const nombres = [s.titulo, s.titulo_original, ...(s.alternativos ?? [])].map(normalizar);
+	const tokens = q.split(' ');
+	let mejor = 0;
+	nombres.forEach((n, idx) => {
+		const peso = idx === 0 ? 1 : 0.8; // prioriza el título en español
+		if (n === q) mejor = Math.max(mejor, 100 * peso);
+		else if (n.startsWith(q)) mejor = Math.max(mejor, 80 * peso);
+		else if (n.includes(q)) mejor = Math.max(mejor, 60 * peso);
+		else if (tokens.every((t) => n.includes(t))) mejor = Math.max(mejor, 40 * peso);
+	});
+	if (/^\d{4}$/.test(q) && s.anio === Number(q)) mejor = Math.max(mejor, 30);
+	return mejor;
+}
+
+export const apiMock: Api & { marca: string } = {
+	marca: MARCA_MOCK,
+	async estadoAuth() { return { configurado: true }; },
+	async setup() { throw new ApiError(409, 'conflicto', 'Ya configurado'); },
+	async login(usuario, password) {
+		await espera(300);
+		const nombre = usuario.trim().toLowerCase();
+		const u = password === nombre ? USUARIOS.find((x) => x.usuario === nombre) : undefined;
+		if (!u) throw new ApiError(401, 'no_autenticado', 'Usuario o contraseña incorrectos');
+		sessionStorage.setItem(CLAVE, String(u.id));
+		return actual();
+	},
+	async logout() { sessionStorage.removeItem(CLAVE); },
+	async yo() { await espera(30); return actual(); },
+	async cambiarPassword(_a, nueva) {
+		if (nueva.length < 8) throw new ApiError(422, 'validacion', 'Mínimo 8 caracteres');
+	},
+	async tokens() { const yo = actual(); return pag(tokens.filter((t) => (t as Token & { u: number }).u === yo.id && !t.revocado)); },
+	async crearToken(nombre, ambito, caduca_en = null) {
+		const yo = actual();
+		if (yo.rol !== 'admin' && ambito === 'admin') throw new ApiError(403, 'sin_permiso', 'Ámbito superior al de tu rol');
+		const prefijo = Math.random().toString(36).slice(2, 10);
+		const t = { id: tokens.length + 1, nombre: nombre || 'sin nombre', prefijo, ambito, caduca: caduca_en, ultimo_uso: null, revocado: false, creado: iso(Date.now()), u: yo.id };
+		tokens.push(t);
+		return { ...t, token: `eco_${prefijo}_${crypto.randomUUID().replace(/-/g, '')}` };
+	},
+	async revocarToken(id) { const t = tokens.find((x) => x.id === id); if (t) t.revocado = true; },
+
+	async novedades() {
+		actual(); await espera();
+		return secciones.map((c) => ({ ...c, items: semillas.filter((x) => x.secciones.includes(c.id)).map(item) }));
+	},
+	async buscar(q, tipo) {
+		actual(); await espera();
+		const n = normalizar(q);
+		if (!n) return pag([]);
+		return pag(semillas.filter((x) => !tipo || x.tipo === tipo).map((x) => ({ x, p: puntuar(x, n) }))
+			.filter((r) => r.p > 0).sort((a, b) => b.p - a.p || b.x.nota - a.x.nota).map((r) => item(r.x)));
+	},
+	async ficha(tipo, id): Promise<Ficha> {
+		actual(); await espera();
+		const s = semilla(tipo, id);
+		if (!s) throw new ApiError(404, 'no_encontrado', 'Título no encontrado');
+		const base = item(s);
+		const ult = ultimaDe(tipo, id);
+		const activa = ult && ACTIVOS.includes(fase(ult).estado) ? ult : null;
+		const pedidas = new Set(activa?.p.temporadas ?? (ult && fase(ult).estado === 'disponible' ? ult.p.temporadas ?? [] : []));
+		const n = s.temporadas?.length ?? 0;
+		return {
+			...base, resumen: s.resumen, generos: s.generos, duracion_min: s.duracion_min, fecha_estreno: `${s.anio}-01-01`,
+			en_emision: !!s.en_emision, peticion_id: activa?.p.id ?? null,
+			temporadas: (s.temporadas ?? []).map((episodios, k) => {
+				const numero = k + 1;
+				let estado: EstadoBiblioteca = s.estado === 'disponible' ? 'disponible' : s.estado === 'parcial' ? (numero < n ? 'disponible' : 'parcial') : 'no_disponible';
+				if (pedidas.has(numero) && estado !== 'disponible') estado = activa ? (base.estado === 'descargando' ? 'descargando' : 'pedido') : 'disponible';
+				return { numero, nombre: `Temporada ${numero}`, episodios, fecha_emision: null, estado };
+			})
+		};
+	},
+
+	async peticiones(f = {}) {
+		const yo = actual(); await espera();
+		return pag(peticiones.filter((i) => yo.rol === 'admin' || i.p.usuario_id === yo.id).map(materializar)
+			.filter((p) => !f.estado || p.estado === f.estado).sort((a, b) => b.creada.localeCompare(a.creada)));
+	},
+	async peticion(id) {
+		actual();
+		const i = peticiones.find((x) => x.p.id === id);
+		if (!i) throw new ApiError(404, 'no_encontrado', 'Petición no encontrada');
+		return materializar(i);
+	},
+	async pedir(np) {
+		const yo = actual(); await espera(250);
+		const s = semilla(np.tipo, np.tmdb_id);
+		if (!s) throw new ApiError(404, 'no_encontrado', 'Título no encontrado');
+		const ult = ultimaDe(np.tipo, np.tmdb_id);
+		if (ult && ACTIVOS.includes(fase(ult).estado)) throw new ApiError(409, 'conflicto', 'Ya hay una petición activa para esta obra');
+		const temporadas = s.tipo === 'serie' ? (np.temporadas?.length ? [...np.temporadas].sort((a, b) => a - b) : (s.temporadas ?? []).map((_, k) => k + 1)) : null;
+		const i = crear(s, yo, temporadas, Date.now(), yo.rol === 'admin' ? undefined : { estado: 'pendiente', eventos: [] });
+		guardar();
+		return materializar(i);
+	},
+	async cancelarPeticion(id) {
+		const i = peticiones.find((x) => x.p.id === id);
+		if (i) i.fijo = { estado: 'rechazada', eventos: [[Date.now(), 'Cancelada por el usuario.', 'rechazada']] };
+		guardar();
+	},
+
+	async descargas(f) {
+		actual(); await espera(60);
+		return pag(peticiones.filter((i) => !f.obra_id || i.p.obra_id === f.obra_id).map(descargaDe).filter((d): d is Descarga => !!d)
+			.filter((d) => !f.estado || d.estado === f.estado));
+	},
+	async eventos(f) {
+		actual(); await espera(60);
+		return pag(peticiones.filter((i) => !f.obra_id || i.p.obra_id === f.obra_id).flatMap(eventosDe));
+	},
+	async indexadores() {
+		actual();
+		return pag([{ id: 1, nombre: 'HD-Olimpo', tipo: 'hdolimpo', activo: true, prioridad: 1 }, { id: 2, nombre: 'PuntoTorrent', tipo: 'puntotorrent', activo: true, prioridad: 2 }]);
+	},
+	async presupuestos(id) {
+		actual();
+		return [{ id, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2, usado_consultas: id === 1 ? 143 : 61, usado_grabs: id === 1 ? 4 : 1, libre_desde: null }];
+	}
+};

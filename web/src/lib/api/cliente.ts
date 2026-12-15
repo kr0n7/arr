@@ -1,0 +1,92 @@
+import type {
+	Descarga, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, Paginado, Peticion,
+	PresupuestoUso, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Yo
+} from './tipos.ts';
+
+export class ApiError extends Error {
+	constructor(public estado: number, public codigo: string, mensaje: string) {
+		super(mensaje);
+	}
+}
+
+/** Todo lo que la GUI pide al backend. Implementaciones: HTTP real y mock en navegador. */
+export interface Api {
+	// acceso
+	estadoAuth(): Promise<{ configurado: boolean }>;
+	setup(usuario: string, password: string): Promise<Yo>;
+	login(usuario: string, password: string): Promise<Yo>;
+	logout(): Promise<void>;
+	yo(): Promise<Yo>;
+	cambiarPassword(actual: string, nueva: string): Promise<void>;
+	tokens(): Promise<Paginado<Token>>;
+	crearToken(nombre: string, ambito: Ambito, caduca_en?: string | null): Promise<TokenCreado>;
+	revocarToken(id: number): Promise<void>;
+	// catálogo (PROVISIONAL)
+	novedades(): Promise<Seccion[]>;
+	buscar(q: string, tipo?: TipoObra): Promise<Paginado<ItemCatalogo>>;
+	ficha(tipo: TipoObra, tmdbId: number): Promise<Ficha>;
+	// peticiones
+	peticiones(filtro?: { estado?: string }): Promise<Paginado<Peticion>>;
+	peticion(id: number): Promise<Peticion>;
+	pedir(p: NuevaPeticion): Promise<Peticion>;
+	cancelarPeticion(id: number): Promise<void>;
+	// seguimiento
+	descargas(filtro: { obra_id?: number; estado?: string }): Promise<Paginado<Descarga>>;
+	eventos(filtro: { obra_id?: number; tipo?: string }): Promise<Paginado<Evento>>;
+	indexadores(): Promise<Paginado<Indexador>>;
+	presupuestos(indexadorId: number): Promise<PresupuestoUso[]>;
+}
+
+const qs = (o: Record<string, unknown>) => {
+	const p = new URLSearchParams();
+	for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+	return p.size ? `?${p}` : '';
+};
+
+/** Cliente HTTP contra /api/v1. Cookie de sesión + cabecera anti-CSRF en escrituras (§2.1). */
+export function crearApiHttp(base = '/api/v1', token?: string): Api {
+	async function req<T>(metodo: string, ruta: string, cuerpo?: unknown): Promise<T> {
+		const h = new Headers({ accept: 'application/json' });
+		if (token) h.set('authorization', `Bearer ${token}`);
+		else if (metodo !== 'GET') h.set('x-requested-with', 'ecoarr');
+		if (cuerpo !== undefined) h.set('content-type', 'application/json');
+		const r = await fetch(base + ruta, {
+			method: metodo,
+			headers: h,
+			credentials: 'same-origin',
+			body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo)
+		});
+		if (!r.ok) {
+			const e = (await r.json().catch(() => null)) as Partial<ErrorApi> | null;
+			throw new ApiError(r.status, e?.codigo ?? 'error', e?.detail ?? r.statusText);
+		}
+		return (r.status === 204 ? undefined : await r.json()) as T;
+	}
+	const get = <T>(r: string) => req<T>('GET', r);
+
+	return {
+		estadoAuth: () => get('/auth/estado'),
+		setup: (usuario, password) => req('POST', '/auth/setup', { usuario, password }),
+		login: (usuario, password) => req('POST', '/auth/login', { usuario, password }),
+		logout: () => req('POST', '/auth/logout'),
+		yo: () => get('/auth/yo'),
+		cambiarPassword: (actual, nueva) => req('POST', '/auth/password', { actual, nueva }),
+		tokens: () => get('/tokens'),
+		crearToken: (nombre, ambito, caduca_en = null) => req('POST', '/tokens', { nombre, ambito, caduca_en }),
+		revocarToken: (id) => req('DELETE', `/tokens/${id}`),
+
+		novedades: () => get('/catalogo/novedades'),
+		buscar: (q, tipo) => get(`/catalogo/buscar${qs({ q, tipo })}`),
+		ficha: (tipo, id) => get(`/catalogo/${tipo}/${id}`),
+
+		peticiones: (f = {}) => get(`/peticiones${qs({ ...f, limite: 200 })}`),
+		peticion: (id) => get(`/peticiones/${id}`),
+		pedir: (p) => req('POST', '/peticiones', p),
+		cancelarPeticion: (id) => req('DELETE', `/peticiones/${id}`),
+
+		descargas: (f) => get(`/descargas${qs(f)}`),
+		eventos: (f) => get(`/sistema/eventos${qs(f)}`),
+		indexadores: () => get('/indexadores'),
+		presupuestos: (id) => get(`/indexadores/${id}/presupuestos`)
+	};
+}
