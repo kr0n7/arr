@@ -63,13 +63,19 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 		return (r.status === 204 ? undefined : await r.json()) as T;
 	}
 	const get = <T>(r: string) => req<T>('GET', r);
+	// El núcleo devuelve Yo como { usuario: UsuarioOut, ambito, via } (docs/API.md); la GUI lo usa plano.
+	type YoApi = { usuario: { id: number; usuario: string; rol: Yo['rol']; activo?: boolean }; ambito: Ambito };
+	const yoPlano = async (p: Promise<YoApi>): Promise<Yo> => {
+		const r = await p;
+		return { ...r.usuario, ambito: r.ambito };
+	};
 
 	return {
 		estadoAuth: () => get('/auth/estado'),
-		setup: (usuario, password) => req('POST', '/auth/setup', { usuario, password }),
-		login: (usuario, password) => req('POST', '/auth/login', { usuario, password }),
+		setup: (usuario, password) => yoPlano(req('POST', '/auth/setup', { usuario, password })),
+		login: (usuario, password) => yoPlano(req('POST', '/auth/login', { usuario, password })),
 		logout: () => req('POST', '/auth/logout'),
-		yo: () => get('/auth/yo'),
+		yo: () => yoPlano(get('/auth/yo')),
 		cambiarPassword: (actual, nueva) => req('POST', '/auth/password', { actual, nueva }),
 		tokens: () => get('/tokens'),
 		crearToken: (nombre, ambito, caduca_en = null) => req('POST', '/tokens', { nombre, ambito, caduca_en }),
@@ -86,7 +92,11 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 
 		descargas: (f) => get(`/descargas${qs(f)}`),
 		eventos: (f) => get(`/sistema/eventos${qs(f)}`),
-		indexadores: () => get('/indexadores'),
+		// /indexadores devuelve una lista, no una página
+		indexadores: async () => {
+			const items = await get<Indexador[]>('/indexadores');
+			return { items, total: items.length, limite: items.length, desplazamiento: 0 };
+		},
 		presupuestos: (id) => get(`/indexadores/${id}/presupuestos`)
 	};
 }
