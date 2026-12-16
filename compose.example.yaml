@@ -2,7 +2,7 @@
 # Guía: docs/INSTALACION.md
 services:
   sparrow:
-    image: ghcr.io/kr0n7/sparrow:latest
+    image: ghcr.io/kr0n7/sparrow:latest   # o una versión fija: ghcr.io/kr0n7/sparrow:0.1
     container_name: sparrow
     restart: unless-stopped
     ports:

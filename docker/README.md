@@ -28,13 +28,16 @@ Si un servicio de la etapa 2 falla, el contenedor se detiene (`S6_BEHAVIOUR_IF_S
 
 Stages del `Dockerfile`:
 
-1. `web` (node:22-slim): compila la GUI si existe `web/package.json`; si no, la imagen sale sin GUI.
-2. `py` (python:3.13-slim-trixie): venv con el paquete `sparrow` en `/opt/venv`.
-3. Final (postgres:17-trixie): copia Python 3.13 y el venv, instala s6-overlay (amd64 y arm64) y ffmpeg (ffprobe), crea el usuario `sparrow`.
+1. `web` (node:22-slim, en la arquitectura del builder): compila la GUI estática si existe `web/package.json`; si no, la imagen sale sin GUI.
+2. `py` (python:3.13-slim-trixie): venv en `/opt/venv`. Las dependencias van en una capa propia, que se reaprovecha mientras no cambie `pyproject.toml`.
+3. `s6`: descarga s6-overlay solo para la arquitectura de destino y verifica su sha256.
+4. Final (postgres:17-trixie): ffmpeg (ffprobe) y s6-overlay en una sola capa sin listas de apt ni documentación, Python 3.13 y el venv, usuario `sparrow` (uid/gid 1000, ajustable con `PUID`/`PGID`). De `backend/` solo entran `alembic.ini` y `migrations/`.
 
-Argumentos: `REGISTRO` (por defecto `docker.io/library`; `mirror.gcr.io/library` si Docker Hub limita), `PG_MAJOR` (17), `S6_VERSION`.
+Argumentos: `REGISTRO` (por defecto `docker.io/library`; `mirror.gcr.io/library` si Docker Hub limita), `PG_MAJOR` (17), `S6_VERSION` (al cambiarla hay que actualizar los sha256), `VERSION` y `REVISION` (etiquetas OCI).
 
-Volumen `/data`, puerto 8080, healthcheck contra `/api/v1/sistema/salud`.
+Arquitecturas `linux/amd64` y `linux/arm64`. Volumen `/data`, puerto 8080, healthcheck contra `/api/v1/sistema/salud` (respeta `SPARROW_PUERTO`). La imagen no lleva secretos ni configuración de ninguna instalación: todo entra por variables, `/data` y el fichero de secretos.
+
+La CI publica en `ghcr.io/<propietario>/sparrow`: `latest` y `sha-xxxxxxx` con cada cambio en la rama principal; `X.Y.Z`, `X.Y` y `X` al crear una etiqueta `vX.Y.Z`.
 
 ## Depurar
 

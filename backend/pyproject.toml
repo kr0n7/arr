@@ -1,7 +1,7 @@
 [project]
 name = "sparrow"
 version = "0.1.0"
-description = "Eco ARR: catálogo, peticiones, indexadores y descargas en una sola app"
+description = "Sparrow: catálogo, peticiones, indexadores y descargas en una sola app"
 requires-python = ">=3.13"
 dependencies = [
   "fastapi>=0.115",
