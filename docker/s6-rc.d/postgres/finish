@@ -1,0 +1,3 @@
+#!/bin/sh
+# Si Postgres muere, s6 lo relanza; aquí no hace falta nada.
+exit 0

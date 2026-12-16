@@ -1,0 +1,29 @@
+#!/command/with-contenv bash
+# Prepara /data y, si Postgres es interno y no existe, inicializa el clúster.
+set -euo pipefail
+DATOS="${ECOARR_DATOS:-/data}"
+PGDATA="$DATOS/postgres"
+mkdir -p "$DATOS" /run/postgresql
+chown postgres:postgres /run/postgresql
+chmod 2775 /run/postgresql
+if [ "${ECOARR_PG_INTERNO:-1}" != "1" ]; then
+  echo "[init-datos] Postgres externo (ECOARR_PG_INTERNO=0), no se inicializa"
+  exit 0
+fi
+mkdir -p "$PGDATA"
+chown postgres:postgres "$PGDATA"
+chmod 700 "$PGDATA"
+if [ ! -s "$PGDATA/PG_VERSION" ]; then
+  echo "[init-datos] inicializando clúster en $PGDATA"
+  s6-setuidgid postgres initdb -D "$PGDATA" -U postgres --encoding=UTF8 --locale=C.UTF-8 \
+    --auth-local=peer --auth-host=reject >/dev/null
+  cat >> "$PGDATA/postgresql.conf" <<CONF
+# Eco ARR: solo socket unix dentro del contenedor, memoria contenida (NAS con poca RAM)
+listen_addresses = ''
+unix_socket_directories = '/run/postgresql'
+shared_buffers = 64MB
+work_mem = 4MB
+maintenance_work_mem = 32MB
+max_connections = 30
+CONF
+fi
