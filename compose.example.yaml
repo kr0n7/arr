@@ -1,0 +1,20 @@
+# Ejemplo para el NAS (no aplicado). Un solo servicio: Postgres, API y worker van dentro.
+services:
+  ecoarr:
+    image: ghcr.io/kr0n7/ecoarr:latest
+    container_name: ecoarr
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Europe/Madrid
+      # IPs de proxies inversos de confianza para X-Forwarded-For (por defecto solo 127.0.0.1)
+      # ECOARR_PROXIES_CONFIANZA: "127.0.0.1"
+      # Solo la primera vez, si no quieres usar la pantalla de configuración inicial:
+      # ECOARR_ADMIN_USUARIO: javi
+      # ECOARR_ADMIN_PASSWORD: cambia-esto
+    volumes:
+      - /volume1/docker/ecoarr/data:/data            # Postgres y datos persistentes
+      - /volume1/docker/ecoarr/secretos.toml:/run/secrets/ecoarr.toml:ro
+      - /volume1/plex:/volume1/plex                  # descargas y biblioteca (mismas rutas que hoy, para hardlinks)
+    mem_limit: 768m
