@@ -45,15 +45,16 @@ Detalle de la arquitectura y del flujo completo: [docs/FUNCIONAMIENTO.md](docs/F
 Requisitos: Docker con Compose, unos 768 MB de RAM para el contenedor, un token de lectura de TMDB y un cliente Transmission o qBittorrent accesible por red. Descargas y biblioteca deben estar en el **mismo sistema de ficheros** para los enlaces duros.
 
 ```bash
-git clone https://github.com/kr0n7/arr sparrow-src
 mkdir -p sparrow/data && cd sparrow
-cp ../sparrow-src/compose.example.yaml compose.yaml    # ajusta rutas, PUID/PGID y puerto
-cp ../sparrow-src/sparrow.example.toml secretos.toml   # rellena [tmdb] token y lo que uses
+curl -fsSL -o compose.yaml https://raw.githubusercontent.com/kr0n7/arr/HEAD/compose.example.yaml    # ajusta rutas, PUID/PGID y puerto
+curl -fsSL -o secretos.toml https://raw.githubusercontent.com/kr0n7/arr/HEAD/sparrow.example.toml   # rellena [tmdb] token y lo que uses
 chmod 600 secretos.toml
 docker compose up -d
 ```
 
 Abre `http://<servidor>:8080`, crea el primer administrador y, en **Cuenta**, da de alta el cliente de descargas, las carpetas de la biblioteca y los indexadores.
+
+Imagen pública `ghcr.io/kr0n7/sparrow` para `linux/amd64` y `linux/arm64`. Etiquetas: `latest` (lo último publicado), `X.Y.Z`, `X.Y` y `X` (versiones), `sha-xxxxxxx` (cada cambio). Para producción, fija una versión.
 
 Guía completa (requisitos, permisos, proxy inverso, copias de seguridad, actualización): [docs/INSTALACION.md](docs/INSTALACION.md).
 

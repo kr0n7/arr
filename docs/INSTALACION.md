@@ -4,7 +4,7 @@ Sparrow se distribuye como **una imagen Docker** con todo dentro: PostgreSQL 17,
 
 ## Requisitos
 
-- Docker 20.10+ con Compose v2. Imagen para `amd64` y `arm64`.
+- Docker 20.10+ con Compose v2. Imagen pública `ghcr.io/kr0n7/sparrow` para `linux/amd64` y `linux/arm64` (Docker elige la tuya).
 - Unos **768 MB de RAM** de límite para el contenedor (en reposo usa ~150 MiB; los picos son búsquedas e importaciones).
 - Un **token de lectura de TMDB** (gratuito: themoviedb.org → Ajustes → API → «Token de acceso de lectura»).
 - Un cliente de descargas accesible por red: **Transmission** (RPC) o **qBittorrent** (Web UI activada).
@@ -14,12 +14,13 @@ Sparrow se distribuye como **una imagen Docker** con todo dentro: PostgreSQL 17,
 ## 1. Preparar la carpeta
 
 ```bash
-git clone https://github.com/kr0n7/arr sparrow-src
 mkdir -p sparrow/data && cd sparrow
-cp ../sparrow-src/compose.example.yaml compose.yaml
-cp ../sparrow-src/sparrow.example.toml secretos.toml
+curl -fsSL -o compose.yaml https://raw.githubusercontent.com/kr0n7/arr/HEAD/compose.example.yaml
+curl -fsSL -o secretos.toml https://raw.githubusercontent.com/kr0n7/arr/HEAD/sparrow.example.toml
 chmod 600 secretos.toml
 ```
+
+No hace falta clonar el repositorio: la imagen es pública y trae todo.
 
 ## 2. Fichero de secretos
 
@@ -97,6 +98,24 @@ Sparrow está pensado para red local. Para exponerlo, ponlo detrás de un proxy 
 - `SPARROW_COOKIE_SECURE=1` (cookie solo por HTTPS).
 - `SPARROW_PROXIES_CONFIANZA=<ip del proxy>` para que el límite de intentos de login vea la IP real del cliente (`X-Forwarded-For`).
 
+## Etiquetas de la imagen
+
+| Etiqueta | Qué es |
+|---|---|
+| `latest` | Lo último publicado |
+| `X.Y.Z`, `X.Y`, `X` | Versiones (`X` a partir de la 1.0) |
+| `sha-xxxxxxx` | Un cambio concreto |
+
+Para producción, fija `X.Y` o `X.Y.Z` en el compose y actualiza cuando quieras.
+
+## Construir la imagen
+
+```bash
+git clone https://github.com/kr0n7/arr && cd arr
+docker build -t sparrow:local .
+# varias arquitecturas: docker buildx build --platform linux/amd64,linux/arm64 -t sparrow:local .
+```
+
 ## Actualizar
 
 ```bash
@@ -128,4 +147,4 @@ Las instalaciones creadas con el nombre anterior de la aplicación (EcoARR) sigu
 - La base interna `ecoarr` y su rol se renombran a `sparrow` en el primer arranque, con los mismos datos.
 - Los tokens `eco_…`, la cookie de sesión anterior y la cabecera `X-Requested-With: ecoarr` siguen valiendo.
 - Los torrents con etiqueta `ecoarr` se siguen reconociendo como propios.
-- La imagen `ghcr.io/kr0n7/ecoarr:latest` se sigue publicando durante la transición.
+- La imagen `ecoarr` ya no se publica: usa `ghcr.io/kr0n7/sparrow`.
