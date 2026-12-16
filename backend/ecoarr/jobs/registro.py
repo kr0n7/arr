@@ -10,7 +10,7 @@ log = logging.getLogger(__name__)
 Manejador = Callable[["Contexto", dict], Awaitable[dict | None]]  # noqa: F821
 
 # Módulos que el worker importa al arrancar para registrar sus trabajos.
-# Cada hilo añade aquí el suyo (si el módulo aún no existe, se avisa y se sigue).
+# Cada módulo con trabajos se añade aquí (si el módulo aún no existe, se avisa y se sigue).
 MODULOS_TRABAJOS: list[str] = [
     "ecoarr.jobs.sistema",
     "ecoarr.catalogo.trabajos",

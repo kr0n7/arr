@@ -7,10 +7,12 @@ Móvil primero, tema oscuro propio, instalable como PWA.
 ## Pantallas
 
 - **Inicio**: destacado con fondo difuminado, peticiones en curso y carruseles (tendencias, estrenos, películas, series, producción española, anime).
-- **Buscar**: un solo cuadro, en español o título original, tildes opcionales, filtro película/serie. Identidad única por TMDB (`tipo` + `tmdb_id`); la GUI nunca busca por TVDB.
-- **Ficha**: datos, estado en biblioteca, selección de temporadas, botón **Pedir** y seguimiento en vivo de la petición (estado, descarga en Transmission con progreso, eventos).
+- **Buscar**: un solo cuadro, en español o título original, tildes opcionales, filtro película/serie. Busca mientras escribes sin bloquear el cuadro. Identidad única por TMDB (`tipo` + `tmdb_id`).
+- **Ficha**: datos, estado en biblioteca, temporadas (las oficiales si la serie tiene mapa) con episodios desplegables, botón **Pedir** (temporadas o episodios sueltos) y seguimiento en vivo de la petición (estado, descarga con progreso, eventos).
 - **Peticiones**: en curso / todas, progreso de descarga y uso del presupuesto de cada indexador (consultas y descargas por ventana).
-- **Cuenta**: cerrar sesión, tokens de API (crear con ámbito, revocar) y cambio de contraseña.
+- **Cuenta**: cerrar sesión, tokens de API (crear con ámbito, revocar), cambio de contraseña y accesos a Indexadores y Clientes de descarga.
+- **Indexadores** (admin): alta con valores propuestos por tipo, pausa, límites, prueba y baja.
+- **Clientes de descarga** (admin): Transmission o qBittorrent, prioridad (el menor es el preferido), pausa, prueba de conexión y baja.
 - **Login**: usuario y contraseña (cookie `ecoarr_sesion`). Si el backend no tiene usuarios, ofrece crear el primer admin (`/auth/setup`).
 
 ## Desarrollo
@@ -31,6 +33,5 @@ npm run build        # estático en build/ → copiar a /app/web
 
 ## Contratos
 
-- Núcleo: `docs/API.md` (rama `claude/project-thread-cpiout`).
-- Catálogo: `docs/CATALOGO.md` (rama `claude/project-thread-3lxlh7`), con las formas que usa la GUI (`/catalogo/novedades`, `/catalogo/buscar`, `/catalogo/{tipo}/{tmdb_id}`). La temporada 0 son especiales: se muestran pero no se preseleccionan.
-- Siguiente: pantalla de admin para `GET/PUT /catalogo/obras/{obra_id}/mapa-temporadas` (temporadas oficiales de anime).
+- API: [`docs/API.md`](../docs/API.md) y [`docs/CATALOGO.md`](../docs/CATALOGO.md). La temporada 0 son especiales: se muestran pero no se preseleccionan.
+- Al añadir un método a `Api` hay que implementarlo también en el mock.

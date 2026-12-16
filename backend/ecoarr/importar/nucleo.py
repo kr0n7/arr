@@ -38,7 +38,7 @@ from ecoarr.descargas.trabajos import calidad_de
 from ecoarr.indexadores.gobernador import PRESUPUESTO_DEFECTO
 from ecoarr.models.peticiones import ESTADOS_ACTIVOS
 from ecoarr.models import (
-    Descarga, Episodio, Fichero, Indexador, Obra, Peticion, PeticionTemporada, Presupuesto, Temporada, Usuario,
+    ClienteDescarga, Descarga, Episodio, Fichero, Indexador, Obra, Peticion, PeticionTemporada, Presupuesto, Temporada, Usuario,
 )
 
 from . import fuentes as f
@@ -97,6 +97,7 @@ class Informe:
     episodios_sin_casar: list[dict] = field(default_factory=list)
     ausentes: list[str] = field(default_factory=list)
     indexadores: list[dict] = field(default_factory=list)
+    clientes: list[dict] = field(default_factory=list)
     secretos: list[str] = field(default_factory=list)  # claves escritas, nunca valores
     usuarios: list[dict] = field(default_factory=list)
     peticiones: dict = field(default_factory=lambda: {"leidas": 0, "nuevas": 0, "existentes": 0, "sin_obra": 0, "corregidas": 0})
@@ -108,7 +109,7 @@ class Informe:
 
 
 def mapear(ruta: str, rutas: list[tuple[str, str]]) -> str:
-    """Ruta de Sonarr/Radarr (/data/...) -> ruta del NAS/contenedor (/volume1/plex/...)."""
+    """Ruta de Sonarr/Radarr (/data/...) -> ruta del contenedor (/volume1/plex/...)."""
     for remota, local in rutas:
         remota = remota.rstrip("/")
         if ruta == remota or ruta.startswith(remota + "/"):
@@ -146,6 +147,9 @@ class Importador:
             await self.adoptar(f.leer_grabs(op.radarr, "radarr", desde))
         if op.sonarr and op.dias_grabs > 0:
             await self.adoptar(f.leer_grabs(op.sonarr, "sonarr", desde))
+        for fuente in (op.sonarr, op.radarr):
+            if fuente:
+                await self.clientes(f.leer_clientes(fuente))
         if op.prowlarr:
             await self.indexadores(f.leer_prowlarr(op.prowlarr))
         if op.seerr:
@@ -518,11 +522,32 @@ class Importador:
             })
         self.inf.secretos = [f"{sec}.{k}" for sec, d in self._secretos.items() for k in d]
 
+    # ---------------- clientes de descarga ----------------
+    async def clientes(self, lista: list[f.ClienteArr]) -> None:
+        """Sonarr y Radarr suelen compartir cliente: se crea uno por URL, con la contraseña en secretos."""
+        for c in lista:
+            if any(x.get("url") == c.url for x in self.inf.clientes):
+                continue
+            existe = (await self.s.execute(select(ClienteDescarga).where(
+                (ClienteDescarga.url == c.url) | (ClienteDescarga.nombre == c.nombre)).limit(1))).scalar_one_or_none()
+            if existe is not None:
+                self.inf.clientes.append({"nombre": c.nombre, "url": c.url, "resultado": "ya existía", "id": existe.id})
+                continue
+            seccion = c.tipo if c.tipo not in self._secretos else f"{c.tipo}_{len(self.inf.clientes) + 1}"
+            if c.password:
+                self._secretos.setdefault(seccion, {})["password"] = c.password
+            fila = ClienteDescarga(nombre=c.nombre, tipo=c.tipo, url=c.url, usuario=c.usuario,
+                                   secreto_ref=seccion if c.password else None, prioridad=c.prioridad, activo=c.activo)
+            self.s.add(fila)
+            await self.s.flush()
+            self.inf.clientes.append({"nombre": c.nombre, "url": c.url, "resultado": "creado", "id": fila.id})
+        self.inf.secretos = [f"{sec}.{k}" for sec, d in self._secretos.items() for k in d]
+
     def _escribir_secretos(self) -> None:
         if not self._secretos:
             return
         if self.op.secretos_salida is None:
-            self.inf.avisos.append("Credenciales de Prowlarr leídas pero sin --secretos-salida: no se guardan")
+            self.inf.avisos.append("Credenciales leídas (Prowlarr/clientes) pero sin --secretos-salida: no se guardan")
             return
         añadidas = fusionar_secretos(self.op.secretos_salida, self._secretos)
         self.inf.secretos = añadidas
@@ -654,6 +679,8 @@ def resumen(inf: Informe) -> str:
     l.append(f"Ficheros: {fi['nuevos']} nuevos, {fi['existentes']} ya estaban, {fi['ausentes_en_disco']} no están "
              f"en disco; episodios casados {fi['episodio_casado']}, sin casar {fi['episodio_sin_casar']}, "
              f"multiepisodio {fi['multiepisodio']}, recasados {fi['recasados']}")
+    for c in inf.clientes:
+        l.append(f"Cliente de descargas {c['nombre']} ({c['url']}): {c['resultado']}")
     for ix in inf.indexadores:
         l.append(f"Indexador {ix['nombre']}: {ix['resultado']}" + (f" ({ix['limites']})" if ix.get("limites") else ""))
     if inf.secretos:

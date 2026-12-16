@@ -2,10 +2,8 @@
 
 PUNTOTORRENT replica `puntotorrent.yml` (Prowlarr/Indexers v11) y va con perfil
 automatismo. UNIONFANSUB parte de `unionfansub.yml` (misma fuente; Prowlarr lo
-tiene bloqueado por su carga) y se usa con perfil ecoarr (decisión de Javi):
-se identifica como EcoARR, sin RSS, solo bajo demanda, caché
-de 12 h. Sus selectores no se han comprobado contra la web real: la primera
-prueba la lanza Javi desde la web («Probar») cuando dé el OK.
+tiene bloqueado por su carga) y se usa con perfil ecoarr: se identifica como
+EcoARR, sin RSS, solo bajo demanda, caché de 12 h.
 """
 from __future__ import annotations
 

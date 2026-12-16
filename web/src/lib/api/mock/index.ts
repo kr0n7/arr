@@ -1,6 +1,6 @@
 import { ApiError, type Api } from '../cliente.ts';
 import type {
-	Descarga, EstadoBiblioteca, EstadoPeticion, Evento, Ficha, Indexador, ItemCatalogo, Paginado, Peticion, Token, Yo
+	ClienteDescarga, Descarga, EstadoBiblioteca, EstadoPeticion, Evento, Ficha, Indexador, ItemCatalogo, Paginado, Peticion, Token, Yo
 } from '../tipos.ts';
 import { normalizar } from '../../texto.ts';
 import { secciones, semillas, type Semilla } from './datos.ts';
@@ -184,6 +184,15 @@ function puntuar(s: Semilla, q: string): number {
 	return mejor;
 }
 
+const clientes: ClienteDescarga[] = [
+	{ id: 1, nombre: 'Transmission', tipo: 'transmission', url: 'http://servidor:9091/transmission/rpc', usuario: 'demo',
+	  secreto_ref: 'transmission', ajustes: {}, prioridad: 1, activo: true, secreto_presente: true, preferido: true }
+];
+function marcarPreferido() {
+	const p = clientes.filter((c) => c.activo).sort((a, b) => a.prioridad - b.prioridad || a.id - b.id)[0];
+	for (const c of clientes) c.preferido = c === p;
+}
+
 const indexadores: Indexador[] = [
 	{ id: 1, nombre: 'HD-Olimpo', tipo: 'hdolimpo', activo: true, prioridad: 1, url_base: 'https://hd-olimpo.club/', secreto_ref: 'hdolimpo', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 10, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] },
 	{ id: 2, nombre: 'PuntoTorrent', tipo: 'puntotorrent', activo: true, prioridad: 2, url_base: 'https://xbt.puntotorrent.com/', secreto_ref: 'puntotorrent', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 20, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] }
@@ -330,6 +339,43 @@ export const apiMock: Api & { marca: string } = {
 		if (k >= 0) indexadores.splice(k, 1);
 	},
 	async probarIndexador(id) { return { id, estado: 'pendiente' }; },
+	async clientesDescarga() {
+		actual();
+		return clientes.map((c) => ({ ...c })).sort((a, b) => a.prioridad - b.prioridad || a.id - b.id);
+	},
+	async tiposCliente() {
+		return [
+			{ tipo: 'transmission' as const, nombre: 'Transmission', url: 'http://servidor:9091/transmission/rpc', secreto_ref: 'transmission', secreto_presente: true },
+			{ tipo: 'qbittorrent' as const, nombre: 'qBittorrent', url: 'http://servidor:8080', secreto_ref: 'qbittorrent', secreto_presente: false }
+		];
+	},
+	async crearCliente(n) {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		if (clientes.some((c) => c.nombre === n.nombre)) throw new ApiError(409, 'conflicto', 'ya existe un cliente con ese nombre');
+		const c: ClienteDescarga = { ...n, id: Math.max(0, ...clientes.map((x) => x.id)) + 1, ajustes: {},
+			secreto_presente: n.secreto_ref === 'transmission', preferido: false };
+		clientes.push(c);
+		marcarPreferido();
+		return { ...c };
+	},
+	async editarCliente(id, cambios) {
+		const c = clientes.find((x) => x.id === id);
+		if (!c) throw new ApiError(404, 'no_encontrado', 'Cliente no encontrado');
+		Object.assign(c, cambios);
+		marcarPreferido();
+		return { ...c };
+	},
+	async borrarCliente(id) {
+		const k = clientes.findIndex((x) => x.id === id);
+		if (k >= 0) clientes.splice(k, 1);
+		marcarPreferido();
+	},
+	async probarCliente(id) {
+		const c = clientes.find((x) => x.id === id);
+		return c?.secreto_presente || !c?.secreto_ref
+			? { ok: true, version: c?.tipo === 'qbittorrent' ? 'v5.0.2 (api 2.11.2)' : '4.0.6 (rpc 18)', error: null }
+			: { ok: false, version: null, error: `Falta [${c.secreto_ref}] password en el fichero de secretos` };
+	},
 	async ponerPresupuestos(id, p) {
 		const i = indexadores.find((x) => x.id === id);
 		if (i) i.presupuestos = p.map((x, k) => ({ ...x, id: id * 10 + k }));

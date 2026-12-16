@@ -5,7 +5,7 @@ from fastapi import APIRouter
 
 log = logging.getLogger(__name__)
 
-# Routers montados bajo /api/v1. Cada hilo añade aquí el suyo ("modulo:atributo").
+# Routers montados bajo /api/v1. Cada módulo añade aquí el suyo ("modulo:atributo").
 # Si un módulo aún no existe en esta rama se ignora con un aviso.
 ROUTERS: list[str] = [
     "ecoarr.api.v1.auth:router",
@@ -14,6 +14,7 @@ ROUTERS: list[str] = [
     "ecoarr.api.v1.obras:router",
     "ecoarr.api.v1.peticiones:router",
     "ecoarr.api.v1.indexadores:router",
+    "ecoarr.api.v1.clientes:router",
     "ecoarr.api.v1.descargas:router",
     "ecoarr.api.v1.trabajos:router",
     "ecoarr.api.v1.sistema:router",

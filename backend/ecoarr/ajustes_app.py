@@ -9,9 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ecoarr.models import Ajuste
 
 DEFECTOS: dict[str, Any] = {
-    # Huella de Prowlarr del NAS (15-12-2026, API local system/status, solo lectura):
-    # version 3.1.0.5799, osName alpine, osVersion 3.24.4 (linuxserver 3.1.0.5799-ls172).
-    # Formato de UserAgentBuilder.cs. Sin confirmar byte a byte con una captura.
+    # User-Agent de Prowlarr 3.1.0.5799 sobre alpine 3.24.4 (imagen linuxserver), con el
+    # formato de UserAgentBuilder.cs. Cámbialo para igualar el de tu Prowlarr.
     "indexadores.prowlarr_user_agent": "Prowlarr/3.1.0.5799 (alpine 3.24.4)",
     "descargas.carpeta": "/volume1/plex/downloads",
     # Categorías de Transmission que usan hoy Radarr y Sonarr (subcarpeta + etiqueta).

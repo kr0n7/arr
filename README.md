@@ -1,37 +1,70 @@
 # Eco ARR
 
-App propia que sustituye a Seerr, Sonarr, Radarr, Prowlarr y Bazarr en el NAS. Un único contenedor con una única base PostgreSQL: catálogo TMDB en español, peticiones, indexadores con límite de consultas, descargas en Transmission, importación a la biblioteca de Plex y subtítulos.
+Gestor de películas y series en un solo contenedor. Hace en una sola app lo que normalmente se reparte entre Seerr/Overseerr (peticiones), Sonarr y Radarr (biblioteca y descargas), Prowlarr (indexadores) y Bazarr (subtítulos): catálogo, peticiones, búsqueda en trackers con límites de uso, envío al cliente torrent, importación a la biblioteca y subtítulos.
 
-Transmission (paquete DSM) y Plex se quedan como están. Uso en red local; exponerlo fuera (proxy de DSM o VPN) queda para más adelante.
-
-> Estado (16-12-2026): en construcción, sin desplegar en producción. El ecosistema actual del NAS sigue siendo el que manda. Ver [Estado y pendientes](#estado-y-pendientes).
+Está pensado para bibliotecas en español: el catálogo es TMDB en es-ES, la búsqueda entiende títulos en castellano y el parser lee los nombres de release de los trackers españoles.
 
 ## Índice
 
-- [Por qué rehacerlo](#por-qué-rehacerlo)
-- [Arquitectura](#arquitectura)
-- [Componentes](#componentes)
-- [Instalación en el NAS (Docker)](#instalación-en-el-nas-docker)
+- [Características](#características)
+- [Ventajas frente a la pila Seerr + Sonarr + Radarr + Prowlarr + Bazarr](#ventajas)
+- [Cómo funciona](#cómo-funciona)
+- [Instalación](#instalación)
+- [Primeros pasos](#primeros-pasos)
 - [Configuración](#configuración)
-- [Catálogo: TMDB y TVDB](#catálogo-tmdb-y-tvdb)
-- [Indexadores, límites y perfiles de huella](#indexadores-límites-y-perfiles-de-huella)
-- [Importar el stack actual](docs/IMPORTAR.md)
+- [Clientes de descarga](#clientes-de-descarga)
+- [Indexadores](#indexadores)
+- [Catálogo y numeración de temporadas](#catálogo-y-numeración-de-temporadas)
+- [Migrar desde Sonarr, Radarr, Prowlarr y Seerr](#migrar-desde-sonarr-radarr-prowlarr-y-seerr)
 - [API y tokens](#api-y-tokens)
-- [Desarrollo y tests](#desarrollo-y-tests)
+- [Copias de seguridad y actualización](#copias-de-seguridad-y-actualización)
+- [Desarrollo](#desarrollo)
 - [Estructura del repositorio](#estructura-del-repositorio)
-- [Estado y pendientes](#estado-y-pendientes)
 
-## Por qué rehacerlo
+## Características
 
-Los fallos actuales vienen de cómo están cosidas esas apps entre sí, no de su configuración (detalle en [docs/PLAN.md](docs/PLAN.md)):
+**Catálogo y peticiones**
+- Catálogo único de TMDB en español (es-ES, región ES): novedades, tendencias, estrenos en cines, series en emisión.
+- Búsqueda en castellano o por título original, con tildes opcionales, artículos, año («Amelie 2001») y temporada («La casa de papel temporada 2», `S02`, `2x05`). Compara contra todos los alias de la obra.
+- Peticiones de películas, temporadas completas o episodios sueltos. Aprobación por un admin, o automática (`ECOARR_AUTOAPROBAR`).
+- Estado real en biblioteca por obra, temporada y episodio: no disponible, vigilado, pedido, descargando, parcial y disponible.
 
-- Sonarr trabaja con TVDB y Seerr/Radarr con TMDB: la traducción de ids falla o cae en otra serie.
-- Seerr está en inglés y sin región: búsquedas en español como «La casa de papel temporada 2» devuelven 0 resultados.
-- Cada app tiene su propia base de datos (SQLite), así que el estado de una petición no coincide con el de la biblioteca.
+**Indexadores**
+- Adaptadores para HD-Olimpo (API UNIT3D), PuntoTorrent y UnionFansub (login web), y un tipo «manual» que describe cualquier tracker web con una plantilla de selectores CSS.
+- Límite de consultas y descargas por indexador (ventana, máximo, pausa mínima), más un límite global y una pausa total. Nunca se supera: la llamada se reserva antes de salir a la red.
+- Perfil de huella por indexador: `automatismo` (igual que Prowlarr), `usuario` (aspecto de navegador, ritmo conservador) o `ecoarr` (se identifica como Eco ARR, sin RSS, bajo demanda y con caché).
+- Alta, baja, pausa, límites y prueba desde la GUI.
 
-Eco ARR usa **un solo catálogo (TMDB es-ES)** y **una sola base de datos** que leen todos los módulos, peticiones incluidas.
+**Decisión y descargas**
+- Reglas de selección: descarta CAM/TS/screeners, releases sin seeders, otra temporada o episodio, tamaños imposibles para la duración; puntúa resolución, fuente, castellano, dual, proper/repack, seeders y freeleech.
+- Clientes torrent configurables desde la GUI: **Transmission** y **qBittorrent**, varios a la vez, con prioridad. Cada descarga se sigue en el cliente al que se envió.
+- Respeta lo que ya estaba en el cliente: un torrent que ya existía se sigue, pero nunca se quita ni se borran sus datos.
+- Regla de seed (ratio o tiempo mínimo, por indexador si hace falta) antes de quitar el torrent.
 
-## Arquitectura
+**Biblioteca**
+- Importación con hardlink (sin duplicar espacio) a carpetas con el estilo de Sonarr/Radarr, reutilizando la carpeta de temporada que ya exista en disco.
+- Numeración oficial de temporadas para anime y series con temporadas distintas en TMDB (por ejemplo, una serie que TMDB agrupa en 1 temporada y los trackers publican en 3).
+- Aviso opcional a Plex para refrescar la sección, con traducción de rutas.
+- Subtítulos en castellano (subliminal: OpenSubtitles, Subtitulamos, Gestdown, Podnapisi) cuando el vídeo no trae audio ni subtítulos en castellano.
+
+**Gestión**
+- GUI web móvil primero, tema oscuro, instalable como PWA.
+- Usuarios con rol admin o usuario; login con usuario y contraseña.
+- API REST completa con tokens de ámbito limitado para scripts, domótica u otros agentes.
+- Importador desde las bases de Sonarr, Radarr, Prowlarr y Seerr: biblioteca, indexadores, clientes de descarga, usuarios y peticiones. Idempotente y con modo ensayo.
+
+## Ventajas
+
+| Problema habitual con la pila clásica | En Eco ARR |
+|---|---|
+| Sonarr usa TVDB y Seerr/Radarr TMDB: la traducción de ids falla o cae en otra serie | Un solo catálogo (TMDB). TVDB solo aporta la numeración oficial de temporadas |
+| Búsquedas en español que devuelven 0 resultados | Búsqueda con alias en varios idiomas, año y temporada interpretados |
+| Parser pensado para la scene inglesa | Parser propio: `Castellano`, `Dual`, `VOSE`, `MicroHD`, `BDRemux`, `Cap.205`, absolutos de anime |
+| Cinco apps, cinco bases SQLite, estados que no cuadran | Una base PostgreSQL compartida: la petición y la biblioteca leen las mismas tablas |
+| Riesgo de superar los límites de un tracker privado | Gobernador con presupuesto estricto por indexador y global |
+| Cinco contenedores y mucha RAM | Un contenedor; en reposo usa unos 150 MiB |
+
+## Cómo funciona
 
 ```
                       ┌──────────────── contenedor ecoarr (s6-overlay) ────────────────┐
@@ -42,255 +75,256 @@ Eco ARR usa **un solo catálogo (TMDB es-ES)** y **una sola base de datos** que 
                       │            └────── PostgreSQL 17 (socket unix) ┘                │
                       │                    /data/postgres                               │
                       └────────────────────────────────────────────────────────────────┘
-                                │                    │                  │
-                     TMDB / TVDB (catálogo)   indexadores (vía      Transmission · Plex
-                                              gobernador de límites)  · proveedores de subs
+                                │                    │                    │
+                     TMDB / TVDB (catálogo)   indexadores (vía      Transmission / qBittorrent
+                                              gobernador de límites)  · Plex · subtítulos
 ```
 
-- **Un proceso web y un worker** comparten la misma base. La cola de trabajos vive en PostgreSQL (`FOR UPDATE SKIP LOCKED` + `NOTIFY`), sin Redis.
-- **Un esquema por módulo** en la misma base (`acceso`, `catalogo`, `peticiones`, `indexadores`, `descargas`, `biblioteca`, `sistema`…). Peticiones y biblioteca leen las mismas tablas de obras: no hay una base aparte para las peticiones.
-- **Gobernador**: todo acceso de red a un indexador pasa por `reservar()`, que aplica el presupuesto (ventana deslizante + intervalo mínimo) con un advisory lock de Postgres. Es lo que garantiza el máximo de peticiones.
-- **Secretos fuera de la base**, en un TOML montado de solo lectura.
+Recorrido de una petición:
 
-Contratos detallados (endpoints, modelo de datos, cola, gobernador): [docs/API.md](docs/API.md).
+1. Un usuario pide una obra desde la GUI o la API. Si se aprueba, se encola `peticiones.procesar`.
+2. El worker busca en cada indexador activo, siempre dentro del presupuesto del gobernador. En series con mapa de temporadas busca con la numeración oficial.
+3. Cada release se parsea, se empareja con la obra y pasa las reglas de decisión. Se elige el mejor pack o episodio.
+4. El `.torrent` o magnet va al cliente de descargas preferido, con la etiqueta `ecoarr` y la categoría del tipo de obra.
+5. `descargas.seguimiento` (cada 60 s) mira el progreso. Al terminar, hace hardlink a la biblioteca, avisa a Plex si está configurado y busca subtítulos si faltan.
+6. Cuando se cumple el seed, quita el torrent y borra los datos de descargas solo si todos los vídeos están enlazados en la biblioteca.
 
-## Componentes
+Detalles técnicos:
+- La cola de trabajos vive en PostgreSQL (`FOR UPDATE SKIP LOCKED` + `NOTIFY`), sin Redis.
+- Un esquema por módulo en la misma base (`acceso`, `catalogo`, `peticiones`, `indexadores`, `descargas`, `biblioteca`, `sistema`…).
+- Las credenciales no están en la base: van en un fichero TOML montado en solo lectura.
 
-| Módulo | Código | Qué hace | Doc |
-|---|---|---|---|
-| Núcleo | `backend/ecoarr/{main,config,db,secretos}.py`, `auth/`, `api/`, `jobs/`, `models/`, `schemas/` | API, login y tokens, cola y worker, modelos y migraciones | [docs/API.md](docs/API.md) |
-| Catálogo | `backend/ecoarr/catalogo/` | TMDB es-ES, búsqueda en español con alias, parser de releases españoles, mapa de temporadas oficiales (TVDB) | [docs/CATALOGO.md](docs/CATALOGO.md) |
-| Indexadores | `backend/ecoarr/indexadores/` | Adaptadores HD-Olimpo (API) y web (PuntoTorrent, UnionFansub, plantillas), gobernador, perfiles de huella, RSS | [docs/INDEXADORES.md](docs/INDEXADORES.md) |
-| Decisión | `backend/ecoarr/decision/` | Filtra y puntúa releases (calidad, castellano, tamaño, seeders) | [docs/INDEXADORES.md](docs/INDEXADORES.md#decisión) |
-| Descargas | `backend/ecoarr/descargas/` | Transmission, seguimiento, hardlink a la biblioteca, aviso a Plex, regla de seed | [docs/INDEXADORES.md](docs/INDEXADORES.md) |
-| Subtítulos | `backend/ecoarr/subtitulos/` | Busca subs en castellano (subliminal) si no hay audio ni subs | [docs/INDEXADORES.md](docs/INDEXADORES.md) |
-| GUI | `web/` (PR #2) | SPA SvelteKit, móvil primero: inicio, búsqueda, ficha, peticiones, cuenta | `web/README.md` |
-| Contenedor | `Dockerfile`, `docker/` | Imagen única: Postgres + API + worker bajo s6-overlay | [docker/README.md](docker/README.md) |
+Contratos (endpoints, modelo de datos, cola y gobernador): [docs/API.md](docs/API.md).
 
-Trabajos de la cola: `peticiones.procesar`, `catalogo.actualizar_obra`, `indexadores.buscar_obra`, `indexadores.probar`, `subtitulos.buscar`. Periódicos: `descargas.seguimiento` (60 s), `indexadores.rss` (30 min, no consulta si no hay peticiones pendientes), `sistema.limpieza` (6 h).
+## Instalación
 
-## Instalación en el NAS (Docker)
+Requisitos:
+- Docker con Compose (cualquier Linux, NAS Synology/QNAP/Unraid, etc.), amd64 o arm64.
+- Unos 768 MB de RAM reservables para el contenedor.
+- Un cliente torrent accesible por red (Transmission 3+ o qBittorrent 4.1+).
+- Un token de lectura de la API de TMDB (gratuito, themoviedb.org → Ajustes → API).
+- La carpeta de descargas y la biblioteca en el mismo sistema de ficheros, para que los hardlinks funcionen.
 
-Requisitos: Docker (Container Manager de DSM), unos 768 MB de RAM para el contenedor (en reposo usa ~145 MiB), acceso a la carpeta de descargas y biblioteca con **las mismas rutas que ve Transmission**, para que los hardlinks funcionen.
+### 1. Fichero de secretos
 
-1. Construir la imagen (hasta que CI la publique en `ghcr.io/kr0n7/ecoarr`):
+Copia [`ecoarr.example.toml`](ecoarr.example.toml) fuera del repo, rellena al menos `[tmdb] token` y protege el fichero:
 
-   ```bash
-   git clone https://github.com/kr0n7/arr && cd arr
-   docker build -t ecoarr .
-   # Si Docker Hub devuelve 429:
-   docker build --build-arg REGISTRO=mirror.gcr.io/library -t ecoarr .
-   ```
+```bash
+mkdir -p /srv/ecoarr/data
+cp ecoarr.example.toml /srv/ecoarr/secretos.toml
+chmod 600 /srv/ecoarr/secretos.toml
+```
 
-2. Crear el fichero de secretos a partir de [`ecoarr.example.toml`](ecoarr.example.toml), fuera del repo y con permisos 600:
+### 2. Compose
 
-   ```bash
-   mkdir -p /volume1/docker/ecoarr/data
-   cp ecoarr.example.toml /volume1/docker/ecoarr/secretos.toml
-   chmod 600 /volume1/docker/ecoarr/secretos.toml
-   ```
+Parte de [`compose.example.yaml`](compose.example.yaml):
 
-3. Copiar [`compose.example.yaml`](compose.example.yaml), ajustar puerto, rutas y `image:` (`ecoarr` si la has construido en local) y arrancar:
+```yaml
+services:
+  ecoarr:
+    image: ghcr.io/kr0n7/ecoarr:latest
+    container_name: ecoarr
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Europe/Madrid
+      PUID: "1000"   # usuario con acceso de escritura a descargas y biblioteca
+      PGID: "1000"
+    volumes:
+      - /srv/ecoarr/data:/data
+      - /srv/ecoarr/secretos.toml:/run/secrets/ecoarr.toml:ro
+      - /srv/media:/srv/media   # descargas y biblioteca
+    mem_limit: 768m
+```
 
-   ```bash
-   docker compose up -d
-   docker compose logs -f ecoarr
-   ```
+Monta la carpeta de medios **con la misma ruta que ve el cliente torrent**. Si no es posible, configura el ajuste `descargas.mapeo_rutas` (abajo).
 
-4. Abrir `http://<ip-del-nas>:8080`. Si no hay usuarios, la GUI ofrece crear el primer admin. Alternativa: `ECOARR_ADMIN_USUARIO` y `ECOARR_ADMIN_PASSWORD` solo en el primer arranque.
+```bash
+docker compose up -d
+docker compose logs -f ecoarr
+```
 
-Al arrancar, el contenedor inicializa el clúster en `/data/postgres` si no existe, crea rol y base y aplica `alembic upgrade head`. Salud: `GET /api/v1/sistema/salud`.
+Para construir la imagen tú mismo: `docker build -t ecoarr .` (con `--build-arg REGISTRO=mirror.gcr.io/library` si Docker Hub limita las descargas).
 
-Copia de seguridad: todo el estado está en `/data` (Postgres) y en el fichero de secretos. Para una copia en caliente: `docker exec -u postgres ecoarr pg_dump -h /run/postgresql ecoarr > ecoarr.sql`.
+### 3. Primer acceso
+
+Abre `http://<servidor>:8080`. Si no hay usuarios, la GUI ofrece crear el primer admin. Alternativa: `ECOARR_ADMIN_USUARIO` y `ECOARR_ADMIN_PASSWORD` en el primer arranque.
+
+Al arrancar, el contenedor inicializa PostgreSQL en `/data/postgres` si no existe y aplica las migraciones. Salud: `GET /api/v1/sistema/salud`.
+
+## Primeros pasos
+
+1. **Cliente de descargas**: Cuenta → Clientes de descarga → Añadir. Elige Transmission o qBittorrent, URL y usuario, y pon la contraseña en el fichero de secretos (`[transmission] password = "…"`). Pulsa «Probar conexión».
+2. **Indexadores**: Cuenta → Indexadores → Añadir. Cada tipo propone URL, sección de secretos, perfil de huella y límites. Pon las credenciales en el fichero de secretos y pulsa «Probar».
+3. **Rutas**: ajusta con la API (`PUT /api/v1/sistema/ajustes/{clave}`) la carpeta de descargas, las categorías y las raíces de la biblioteca si no coinciden con los valores por defecto (ver [Ajustes](#ajustes-en-la-base)).
+4. **Pide algo** desde Buscar. La ficha muestra el estado de la petición y de la descarga en vivo.
+
+Si vienes de Sonarr/Radarr, el [importador](#migrar-desde-sonarr-radarr-prowlarr-y-seerr) hace los pasos 1 y 2 por ti.
 
 ## Configuración
 
-Tres sitios, cada uno para una cosa:
+Cada cosa en un sitio:
 
 | Dónde | Qué | Ejemplo |
 |---|---|---|
 | Variables de entorno `ECOARR_*` | Arranque del proceso | base de datos, cookie segura, autoaprobar |
-| Fichero de secretos (TOML) | Credenciales | tokens de TMDB/TVDB, trackers, Transmission, Plex |
-| Ajustes en la base (`sistema.ajuste`) | Comportamiento editable desde la API | rutas de descargas, regla de seed, presupuesto global |
+| Fichero de secretos (TOML, solo lectura) | Credenciales | tokens de TMDB/TVDB, trackers, contraseñas de los clientes, Plex |
+| Base de datos (GUI o API) | Indexadores, clientes de descarga, usuarios y ajustes | rutas, regla de seed, límites |
 
 ### Variables de entorno
 
 | Variable | Defecto | Uso |
 |---|---|---|
 | `ECOARR_BD_URL` | en el contenedor: socket unix interno | URL de PostgreSQL (asyncpg) |
-| `ECOARR_PG_INTERNO` | `1` | `0` para usar un Postgres externo (con `ECOARR_BD_URL`) |
-| `ECOARR_PUERTO` | `8080` | Puerto interno de uvicorn |
+| `ECOARR_PG_INTERNO` | `1` | `0` para usar un PostgreSQL externo (con `ECOARR_BD_URL`) |
+| `ECOARR_PUERTO` | `8080` | Puerto interno |
 | `ECOARR_SECRETOS` | `/run/secrets/ecoarr.toml` | Ruta del fichero de secretos |
-| `ECOARR_DATOS` | `/data` | Datos persistentes: Postgres y cookies de sesión de los trackers |
+| `ECOARR_DATOS` | `/data` | Datos persistentes: PostgreSQL y sesiones de los trackers |
 | `ECOARR_WEB_DIR` | `/app/web` | Estáticos de la GUI |
 | `ECOARR_COOKIE_SECURE` | `0` | `1` si se sirve por HTTPS |
 | `ECOARR_AUTOAPROBAR` | `0` | `1`: las peticiones de usuarios normales nacen aprobadas |
 | `ECOARR_ADMIN_USUARIO` / `ECOARR_ADMIN_PASSWORD` | — | Crea el primer admin si no hay usuarios |
 | `ECOARR_SESION_DIAS` | `30` | Caducidad de la sesión sin uso |
-| `ECOARR_LOGIN_MAX_FALLOS` / `ECOARR_LOGIN_VENTANA_MIN` | `5` / `15` | Límite de intentos de login por usuario+IP (y 4× ese número por usuario desde cualquier IP) |
-| `PUID` / `PGID` / `PGIDS_EXTRA` | `1000` / `1000` / — | Usuario y grupos de la app (NAS: `1026` / `100` / `177169`) |
-| `ECOARR_TRANSMISSION_URL` | `http://192.168.1.100:9091/transmission/rpc` | Transmission del NAS (paquete DSM). `[transmission] url` en secretos manda |
-| `ECOARR_TRANSMISSION_USUARIO` | `javucio` | Usuario de Transmission; la contraseña solo en `[transmission] password` |
-| `ECOARR_PROXIES_CONFIANZA` | `127.0.0.1` | IPs de proxies inversos cuyo `X-Forwarded-For` se acepta (p. ej. la del proxy de DSM) |
-| `TZ` | — | Zona horaria (`Europe/Madrid`) |
+| `ECOARR_LOGIN_MAX_FALLOS` / `ECOARR_LOGIN_VENTANA_MIN` | `5` / `15` | Intentos de login por usuario e IP (y 4 veces eso por usuario desde cualquier IP) |
+| `ECOARR_PROXIES_CONFIANZA` | `127.0.0.1` | IPs de proxies inversos cuyo `X-Forwarded-For` se acepta |
+| `ECOARR_TRANSMISSION_URL` / `ECOARR_TRANSMISSION_USUARIO` | — | Respaldo: Transmission que se usa solo si no hay ningún cliente dado de alta |
+| `PUID` / `PGID` / `PGIDS_EXTRA` | `1000` / `1000` / — | Usuario, grupo y grupos extra de la app (ver [docker/README.md](docker/README.md)) |
+| `TZ` | — | Zona horaria |
 
 ### Fichero de secretos
 
-Plantilla completa en [`ecoarr.example.toml`](ecoarr.example.toml). Secciones que lee el código:
+Plantilla en [`ecoarr.example.toml`](ecoarr.example.toml). Indexadores y clientes apuntan a una sección con `secreto_ref`.
 
 | Sección | Claves | Para |
 |---|---|---|
-| `[tmdb]` | `token` | Catálogo (token de lectura v4). Obligatorio |
-| `[tvdb]` | `apikey`, `pin` (si la clave es de suscriptor) | Numeración oficial de temporadas. Opcional |
-| `[hdolimpo]` | `token` | Indexador HD-Olimpo (API UNIT3D) |
-| `[puntotorrent]` | `usuario`, `password` | Indexador PuntoTorrent (login web) |
-| `[unionfansub]` | `usuario`, `password` | Indexador UnionFansub (login por formulario) |
-| `[transmission]` | `password` (y opcionalmente `url`, `usuario`) | Cliente de descargas; url y usuario tienen valor por defecto en la config |
-| `[plex]` | `token` | Aviso de refresco de la biblioteca (solo si se activa el ajuste `plex`) |
+| `[tmdb]` | `token` | Catálogo. Obligatorio |
+| `[tvdb]` | `apikey`, `pin` (clave de suscriptor) | Numeración oficial de temporadas. Opcional |
+| `[hdolimpo]` | `token` | Indexador HD-Olimpo |
+| `[puntotorrent]`, `[unionfansub]` | `usuario`, `password` (o `cookie`) | Indexadores web |
+| `[transmission]`, `[qbittorrent]` | `password` | Clientes de descarga (el nombre de la sección es libre) |
+| `[plex]` | `token` | Aviso de refresco a Plex, si se activa |
 | `[opensubtitles]` | `usuario`, `password` | Proveedor de subtítulos |
 
-Cualquier indexador puede usar `cookie = "a=1; b=2"` en su sección en lugar de usuario y contraseña. Los ficheros `secretos*.toml` están en `.gitignore`: **nunca se suben credenciales al repo**.
+Los ficheros `secretos*.toml` están en `.gitignore`. Nunca subas credenciales al repositorio.
 
 ### Ajustes en la base
 
-Se leen y cambian con `GET /api/v1/sistema/ajustes` y `PUT /api/v1/sistema/ajustes/{clave}` (admin). Defectos en `backend/ecoarr/ajustes_app.py`:
+`GET /api/v1/sistema/ajustes` y `PUT /api/v1/sistema/ajustes/{clave}` (admin). Los defectos (en `backend/ecoarr/ajustes_app.py`) siguen la estructura típica de un NAS Synology con Plex; cámbialos si tu árbol es otro.
 
-| Clave | Defecto |
-|---|---|
-| `indexadores.prowlarr_user_agent` | `Prowlarr/3.1.0.5799 (alpine 3.24.4)` |
-| `indexadores.pausa_global` | `false`: corta todo acceso a indexadores |
-| `indexadores.presupuesto_global` | sin límite global; `{"ventana_segundos","max_consultas","max_grabs","intervalo_min_segundos"}` |
-| `descargas.carpeta` | `/volume1/plex/downloads` (si la categoría no trae carpeta) |
-| `descargas.categorias` | películas: etiqueta `radarr`, `/volume1/plex/downloads/radarr`; series: `sonarr`, `/volume1/plex/downloads/sonarr` |
-| `descargas.mapeo_rutas` | `{"remota": "/volume1/plex", "local": "/volume1/plex"}` |
-| `descargas.quitar_tras_seed` | `true` |
-| `seed.regla` | ratio 1,0 o 4 días, basta una |
-| `importacion.raices` | `/volume1/plex/Peliculas`, `/volume1/plex/Series` |
-| `plex` | `null`: no se avisa a Plex, que detecta los cambios por su cuenta (configuración recomendada). Para avisarle: `{"url": "http://…:32400", "secciones": {"pelicula": 1, "serie": 2}, "rutas": {"local": "/volume1/plex", "remota": "/data"}}` más `[plex] token`. **Hay que mapear las rutas**: Plex ve la biblioteca en `/data` y Eco ARR manda `/volume1/plex/…`; sin `rutas`, Plex recibe una carpeta que no conoce y no escanea nada |
-| `subtitulos.proveedores` | opensubtitlescom, subtitulamos, gestdown, podnapisi |
+| Clave | Defecto | Qué es |
+|---|---|---|
+| `descargas.carpeta` | `/volume1/plex/downloads` | Carpeta de descargas. Solo se borran datos dentro de ella |
+| `descargas.categorias` | películas → `radarr`, `…/downloads/radarr`; series → `sonarr`, `…/downloads/sonarr` | Subcarpeta y etiqueta por tipo |
+| `descargas.mapeo_rutas` | `{"remota": "/volume1/plex", "local": "/volume1/plex"}` | Ruta que ve el cliente torrent → ruta que ve el contenedor |
+| `descargas.quitar_tras_seed` | `true` | Quitar el torrent al cumplir el seed |
+| `seed.regla` | ratio 1,0 o 4 días, basta una | Regla de seed general |
+| `importacion.raices` | `/volume1/plex/Peliculas`, `/volume1/plex/Series` | Raíces de la biblioteca |
+| `importacion.formatos` | estilo Plex con `{tmdb-N}` | Plantillas de nombre de carpeta y fichero |
+| `plex` | `null` | Sin aviso (Plex detecta los cambios por su cuenta). Para activarlo: `{"url": "http://plex:32400", "secciones": {"pelicula": 1, "serie": 2}, "rutas": {"local": "<ruta en Eco ARR>", "remota": "<ruta en Plex>"}}` y `[plex] token` |
+| `indexadores.prowlarr_user_agent` | `Prowlarr/3.1.0.5799 (alpine 3.24.4)` | User-Agent del perfil `automatismo` |
+| `indexadores.pausa_global` | `false` | Corta todo acceso a indexadores |
+| `indexadores.presupuesto_global` | sin límite | Presupuesto común a todos |
+| `subtitulos.proveedores` | opensubtitlescom, subtitulamos, gestdown, podnapisi | Proveedores de subtítulos |
 
-## Catálogo: TMDB y TVDB
+## Clientes de descarga
 
-- **TMDB es-ES** es el catálogo, la búsqueda y las novedades (`language=es-ES`, `region=ES`). La obra se identifica por `tipo` + `tmdb_id`.
-- La búsqueda entiende año, «temporada N», `S02`, `2x05`, tildes opcionales y artículos, y compara contra todos los alias (es-ES, original, alternativos y traducciones).
-- **TVDB v4 solo para la numeración oficial de temporadas** (anime): «Los diarios de la boticaria» es 1 temporada en TMDB y 3 oficiales en los trackers. El mapa por obra se elige así: manual > TVDB > grupo «Seasons» de TMDB. Se edita en `PUT /api/v1/catalogo/obras/{id}/mapa-temporadas`.
-- IMDb solo como id externo, sin scraping.
+Se gestionan como los indexadores: Cuenta → Clientes de descarga, o `/api/v1/clientes-descarga`.
 
-Detalle, parser de releases y límites de TMDB: [docs/CATALOGO.md](docs/CATALOGO.md).
+- **Tipos**: `transmission` (RPC, `http://host:9091/transmission/rpc`) y `qbittorrent` (Web API v2, `http://host:8080`).
+- **Credenciales**: el usuario se guarda en la base y la contraseña en el fichero de secretos, en la sección que indiques (`secreto_ref`). qBittorrent sin usuario usa la opción «Bypass authentication» para la red local.
+- **Varios clientes**: las descargas nuevas van al cliente activo con menor `prioridad`. Cada descarga recuerda su cliente y se sigue en él aunque cambie el preferido. Si se borra un cliente, sus descargas en curso pasan al preferido.
+- **Parar un cliente** (`activo = false`) deja de enviarle descargas nuevas, pero sigue el seguimiento de las que ya tiene.
+- **Probar**: `POST /api/v1/clientes-descarga/{id}/probar` devuelve la versión del cliente o el error.
+- **Respaldo**: sin ningún cliente en la base se usa `ECOARR_TRANSMISSION_URL` (o `[transmission] url`). Sin nada configurado, las descargas fallan con un aviso claro.
 
-## Indexadores, límites y perfiles de huella
+Las descargas de Eco ARR llevan la etiqueta `ecoarr` (labels en Transmission, tags en qBittorrent). Lo que no lleva la etiqueta no se toca.
 
-### Límite de peticiones
+## Indexadores
 
-Cada indexador tiene uno o varios presupuestos: ventana (segundos), `max_consultas`, `max_grabs` e `intervalo_min_segundos`. La llamada se registra antes de salir a la red (una que se cuelga también cuenta) y, si no hay presupuesto, se lanza `PresupuestoAgotado` en vez de consultar. Hay además un presupuesto global opcional y una pausa global.
-
-```bash
-# Uso actual del presupuesto
-curl -H "Authorization: Bearer $TOKEN" http://nas:8080/api/v1/indexadores/1/presupuestos
-# Cambiarlo (admin)
-curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '[{"ventana_segundos":86400,"max_consultas":300,"max_grabs":10,"intervalo_min_segundos":2}]' \
-  http://nas:8080/api/v1/indexadores/1/presupuestos
-```
-
-### Perfiles de huella (`perfil_huella` del indexador)
+Cada indexador tiene tipo, URL, sección de secretos, perfil de huella, prioridad y uno o varios presupuestos (ventana, `max_consultas`, `max_grabs`, `intervalo_min_segundos`). La llamada se registra antes de salir a la red. Si no queda presupuesto, el trabajo se reprograma para cuando haya hueco.
 
 | Perfil | Para | Presupuesto por defecto |
 |---|---|---|
-| `automatismo` | HD-Olimpo, PuntoTorrent. Envía lo mismo que Prowlarr (User-Agent, cabeceras y orden de parámetros de sus definiciones) | 300 consultas, 10 grabs al día, 2 s |
-| `ecoarr` | UnionFansub. Se identifica como `EcoARR/<versión>`, sin RSS, solo bajo demanda, caché 12 h | 30 consultas, 5 grabs al día, 30 s + jitter |
-| `usuario` | Trackers que piden aspecto de navegador (User-Agent y Accept-Language los pones tú) | 60 consultas, 5 grabs al día, 20 s + jitter |
+| `automatismo` | Trackers que admiten Prowlarr. Envía lo mismo que Prowlarr | 300 consultas y 10 descargas al día, 2 s |
+| `ecoarr` | Trackers que piden una herramienta identificada y de bajo impacto. Sin RSS, caché de 12 h | 30 y 5 al día, 30 s más margen aleatorio |
+| `usuario` | Trackers que exigen aspecto de navegador | 60 y 5 al día, 20 s más margen aleatorio |
 
-Autenticación por indexador: token (HD-Olimpo), usuario y contraseña por `post` o `formulario`, o cookie pegada a mano. Las cookies de sesión se guardan en `$ECOARR_DATOS/sesiones/` (0600), no en la base. Los indexadores web se describen con una plantilla (subconjunto de Cardigann) en `indexador.ajustes.plantilla`; hay plantillas listas para PuntoTorrent y UnionFansub.
+Autenticación: token (API), usuario y contraseña (POST o formulario con campos ocultos) o cookie pegada a mano. Las cookies de sesión se guardan en `$ECOARR_DATOS/sesiones/` (0600).
 
-Detalle, alta de UnionFansub y reglas de decisión: [docs/INDEXADORES.md](docs/INDEXADORES.md).
+Detalle, plantillas para trackers web y reglas de decisión: [docs/INDEXADORES.md](docs/INDEXADORES.md).
+
+## Catálogo y numeración de temporadas
+
+- TMDB es-ES es el catálogo. La obra se identifica por `tipo` + `tmdb_id`.
+- Cuando TMDB agrupa las temporadas de otra forma que los trackers (habitual en anime), cada serie puede tener un mapa de temporadas oficiales. Origen por prioridad: manual (`PUT /api/v1/catalogo/obras/{id}/mapa-temporadas`) > TVDB (con `[tvdb] apikey`) > grupo «Seasons» de TMDB.
+- Con mapa, la ficha muestra las temporadas oficiales, las búsquedas usan esa numeración, un release `S03E06`, `S01E54` o `- 54` casa con el mismo episodio, y el fichero se nombra en numeración oficial.
+
+Detalle: [docs/CATALOGO.md](docs/CATALOGO.md).
+
+## Migrar desde Sonarr, Radarr, Prowlarr y Seerr
+
+`python -m ecoarr.importar`, dentro del contenedor, lee esas bases en solo lectura y crea obras, ficheros, vigilancia, indexadores (con sus límites), clientes de descarga, usuarios y peticiones. Las credenciales van al fichero de secretos, nunca a la base. Tiene modo `--simular` y se puede repetir sin duplicar nada. Guía: [docs/IMPORTAR.md](docs/IMPORTAR.md).
 
 ## API y tokens
 
 - Base `/api/v1`. Documentación interactiva en `/api/docs`, OpenAPI en `/api/openapi.json`.
-- **Sesión (GUI)**: `POST /api/v1/auth/login` deja la cookie `ecoarr_sesion`. Las escrituras con cookie exigen la cabecera `X-Requested-With: ecoarr` (CSRF).
-- **Token (scripts, Home Assistant, ECO)**: se crea en la pantalla Cuenta o con `POST /api/v1/tokens`; el token completo (`eco_<prefijo>_<secreto>`) se muestra una sola vez y solo se guarda su hash.
+- **Sesión (GUI)**: `POST /api/v1/auth/login` deja la cookie `ecoarr_sesion`. Las escrituras con cookie exigen la cabecera `X-Requested-With: ecoarr`.
+- **Tokens**: se crean en Cuenta o con `POST /api/v1/tokens`. El token completo (`eco_<prefijo>_<secreto>`) se muestra una vez; solo se guarda su hash.
 - **Ámbitos**: `admin` ⊃ `peticiones` ⊃ `lectura`. Un token nunca tiene más ámbito que su dueño.
 
 ```bash
-# Crear un token de lectura (con sesión de admin, desde la GUI o así)
-curl -X POST -b cookies.txt -H 'X-Requested-With: ecoarr' -H 'Content-Type: application/json' \
-  -d '{"nombre":"home-assistant","ambito":"lectura"}' http://nas:8080/api/v1/tokens
-
-# Usarlo
-curl -H "Authorization: Bearer eco_xxxx_yyyy" "http://nas:8080/api/v1/catalogo/buscar?q=la%20casa%20de%20papel"
-curl -H "Authorization: Bearer eco_xxxx_yyyy" http://nas:8080/api/v1/peticiones
+curl -H "Authorization: Bearer eco_xxxx_yyyy" "http://servidor:8080/api/v1/catalogo/buscar?q=la%20casa%20de%20papel"
+curl -H "Authorization: Bearer eco_xxxx_yyyy" http://servidor:8080/api/v1/peticiones
 ```
 
-Lista completa de endpoints, errores y modelo de datos: [docs/API.md](docs/API.md).
+Endpoints, errores y modelo de datos: [docs/API.md](docs/API.md).
 
-## Desarrollo y tests
+## Copias de seguridad y actualización
 
-Backend (Python 3.13, PostgreSQL local con rol `ecoarr` y base `ecoarr_test`):
+- Todo el estado está en `/data` y en el fichero de secretos. Copia en caliente: `docker exec -u postgres ecoarr pg_dump -h /run/postgresql ecoarr > ecoarr.sql`.
+- Actualizar: `docker compose pull && docker compose up -d`. Las migraciones se aplican solas al arrancar.
+
+## Desarrollo
+
+Backend (Python 3.13 y PostgreSQL):
 
 ```bash
 cd backend
 python3.13 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 export ECOARR_BD_URL=postgresql+asyncpg://ecoarr@localhost:5432/ecoarr_test
-alembic upgrade head && alembic check     # migraciones al día con los modelos
-pytest -q                                 # todo el backend
-pytest tests/catalogo                     # o por módulo
-uvicorn ecoarr.main:app --reload --port 8080
-python -m ecoarr.worker
+alembic upgrade head && alembic check
+pytest -q
 ```
 
-Ningún test sale a la red: TMDB, TVDB, trackers, Transmission y Plex van simulados con `httpx.MockTransport`. Más en [backend/README.md](backend/README.md).
+Ningún test sale a la red: TMDB, TVDB, trackers, clientes torrent y Plex van simulados con `httpx.MockTransport`. Más en [backend/README.md](backend/README.md).
 
-GUI (`web/`, Node 22): `npm install`, `npm run dev:mock` (sin backend, API simulada) o `npm run dev` (contra el backend en `:8080`), `npm run build`. Más en `web/README.md`.
+GUI (`web/`, Node 22): `npm install`, `npm run dev:mock` (sin backend) o `npm run dev` (contra el backend en `:8080`), `npm run build`. Más en [web/README.md](web/README.md).
 
-CI (`.github/workflows/ci.yml`): en cada PR levanta Postgres 17, aplica migraciones, ejecuta `alembic check` y `pytest`, y construye la imagen. Publica en `ghcr.io/kr0n7/ecoarr` al hacer push a `main`.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): en cada PR aplica migraciones, ejecuta `alembic check` y `pytest`, y construye la imagen. Al hacer push a la rama por defecto publica `ghcr.io/kr0n7/ecoarr:latest`.
 
-Normas:
-
-- Una migración nueva siempre se encadena a la última; nunca se edita una ya publicada.
-- Si cambias un contrato de `docs/API.md`, actualiza el documento en el mismo PR.
-- Sin secretos en el repo ni en los tests (los tests usan `backend/tests/secretos_test.toml` con valores falsos).
+Normas: una migración nueva se encadena a la última y nunca se edita una publicada; un cambio de contrato se documenta en `docs/` en el mismo PR; nada de secretos en el repo ni en los tests.
 
 ## Estructura del repositorio
 
 ```
 .
-├── README.md                 este fichero
-├── Dockerfile                imagen única (GUI + Python + Postgres 17 + s6-overlay)
-├── compose.example.yaml      ejemplo de despliegue en el NAS (no aplicado)
-├── ecoarr.example.toml       plantilla del fichero de secretos (sin valores)
-├── docker/                   servicios s6 y scripts de arranque → docker/README.md
-├── backend/                  API y worker (FastAPI) → backend/README.md
-│   ├── ecoarr/
-│   │   ├── main.py           app FastAPI: /api/v1 y GUI estática
-│   │   ├── config.py         variables ECOARR_*
-│   │   ├── secretos.py       lectura del TOML de secretos
-│   │   ├── ajustes_app.py    ajustes de sistema.ajuste con defectos
-│   │   ├── auth/             contraseñas, sesiones, tokens, ámbitos
-│   │   ├── api/v1/           routers del núcleo
-│   │   ├── jobs/             cola, registro de trabajos, worker
-│   │   ├── models/ schemas/  tablas (SQLAlchemy) y modelos de la API (Pydantic)
-│   │   ├── catalogo/         TMDB, TVDB, búsqueda, alias, parser, numeración
-│   │   ├── indexadores/      gobernador, huella, adaptadores, plantillas, RSS
-│   │   ├── decision/         selección de releases
-│   │   ├── descargas/        Transmission, seguimiento, importación, Plex, seed
-│   │   └── subtitulos/       búsqueda de subtítulos
-│   ├── migrations/           Alembic
-│   └── tests/                pytest por módulo
-├── web/                      GUI SvelteKit (PR #2) → web/README.md
-├── docs/                     plan y contratos → docs/README.md
-└── .github/workflows/ci.yml  tests, migraciones e imagen
+├── Dockerfile                imagen única (GUI + Python + PostgreSQL 17 + s6-overlay)
+├── compose.example.yaml      ejemplo de despliegue
+├── ecoarr.example.toml       plantilla del fichero de secretos
+├── docker/                   servicios s6 y scripts de arranque
+├── backend/ecoarr/
+│   ├── main.py config.py db.py secretos.py ajustes_app.py
+│   ├── auth/  api/v1/  jobs/  models/  schemas/
+│   ├── catalogo/             TMDB, TVDB, búsqueda, alias, parser, numeración
+│   ├── indexadores/          gobernador, huella, adaptadores, plantillas, RSS, motor
+│   ├── decision/             selección de releases
+│   ├── descargas/            clientes torrent, seguimiento, importación, Plex, seed
+│   ├── subtitulos/           búsqueda de subtítulos
+│   └── importar/             migración desde Sonarr/Radarr/Prowlarr/Seerr
+├── backend/migrations/       Alembic
+├── backend/tests/            pytest por módulo
+├── web/                      GUI SvelteKit
+└── docs/                     contratos y guías
 ```
-
-## Estado y pendientes
-
-Hecho y con tests (175 en verde): núcleo, catálogo con mapa de temporadas, indexadores y gobernador, decisión, descargas, importación y subtítulos, contenedor único y CI. La GUI está en su propio PR.
-
-Pendiente antes de sustituir al ecosistema actual (detalle en [docs/PLAN.md](docs/PLAN.md) y [docs/INDEXADORES.md](docs/INDEXADORES.md#pendiente-antes-de-la-primera-consulta-real)):
-
-- Confirmar la huella de Prowlarr byte a byte con una captura antes de la primera consulta real a HD-Olimpo y PuntoTorrent.
-- Ejecutar el importador en el NAS ([docs/IMPORTAR.md](docs/IMPORTAR.md)): primero `--simular`, revisar el informe de no casadas.
-- Usar el mapa de temporadas al casar releases de anime con episodios.
-- Duración real de las obras para el límite de MB/min, formatos de nombre de Sonarr/Radarr y pantalla de importación manual.
-- Cambio con vuelta atrás: parar las apps viejas (compose intacto) y que Eco ARR tome el control. Requiere OK explícito.

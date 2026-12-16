@@ -1,5 +1,5 @@
 import type {
-	Descarga, EpisodioFicha, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, Peticion,
+	ClienteDescarga, Descarga, EpisodioFicha, NuevoClienteDescarga, PruebaCliente, TipoCliente, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, Peticion,
 	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Yo
 } from './tipos.ts';
 
@@ -42,6 +42,13 @@ export interface Api {
 	editarIndexador(id: number, cambios: Partial<NuevoIndexador>): Promise<Indexador>;
 	borrarIndexador(id: number): Promise<void>;
 	probarIndexador(id: number): Promise<{ id: number; estado: string }>;
+	// clientes de descarga (admin para escribir)
+	clientesDescarga(): Promise<ClienteDescarga[]>;
+	tiposCliente(): Promise<TipoCliente[]>;
+	crearCliente(c: NuevoClienteDescarga): Promise<ClienteDescarga>;
+	editarCliente(id: number, cambios: Partial<NuevoClienteDescarga>): Promise<ClienteDescarga>;
+	borrarCliente(id: number): Promise<void>;
+	probarCliente(id: number): Promise<PruebaCliente>;
 	ponerPresupuestos(id: number, p: PresupuestoIn[]): Promise<PresupuestoUso[]>;
 }
 
@@ -112,6 +119,12 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 		editarIndexador: (id, c) => req('PATCH', `/indexadores/${id}`, c),
 		borrarIndexador: (id) => req('DELETE', `/indexadores/${id}`),
 		probarIndexador: (id) => req('POST', `/indexadores/${id}/probar`),
+		clientesDescarga: () => get('/clientes-descarga'),
+		tiposCliente: () => get('/clientes-descarga/tipos'),
+		crearCliente: (c) => req('POST', '/clientes-descarga', c),
+		editarCliente: (id, c) => req('PATCH', `/clientes-descarga/${id}`, c),
+		borrarCliente: (id) => req('DELETE', `/clientes-descarga/${id}`),
+		probarCliente: (id) => req('POST', `/clientes-descarga/${id}/probar`),
 		ponerPresupuestos: (id, p) => req('PUT', `/indexadores/${id}/presupuestos`, p)
 	};
 }

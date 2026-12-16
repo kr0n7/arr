@@ -1,4 +1,4 @@
-"""Buscar → decidir → enviar a Transmission, para una obra (y temporada).
+"""Buscar → decidir → enviar al cliente de descargas, para una obra (y temporada).
 
 Gasto de presupuesto mínimo:
 - HD-Olimpo: 1 consulta por tmdbId (+ temporada).
@@ -17,13 +17,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ecoarr import ajustes_app, eventos
-from ecoarr.config import ajustes
 from ecoarr.catalogo import emparejar, parsear_release
 from ecoarr.catalogo.emparejar import consultas_texto
 from ecoarr.decision.seleccion import Evaluacion, Objetivo, PerfilDecision, elegir, evaluar, info_desde
-from ecoarr.descargas.transmission import ETIQUETA, Transmission
+from ecoarr.descargas import clientes
+from ecoarr.descargas.transmission import ETIQUETA
 from ecoarr.models import Descarga, Episodio, Fichero, Indexador, Obra, Perfil, Release, Temporada
-from ecoarr.secretos import secreto
 
 from . import servicio
 from .base import Adaptador, ErrorIndexador
@@ -86,24 +85,10 @@ def categorias(idx: Indexador, ad: Adaptador, tipo: str) -> list[str]:
     return list(p.categorias.por_tipo.get(tipo, [])) if p else []
 
 
-def transmission() -> Transmission:
-    cfg = ajustes()
-    return Transmission(_opcional("transmission.url") or cfg.transmission_url,
-                        _opcional("transmission.usuario") or cfg.transmission_usuario,
-                        _opcional("transmission.password"), transporte=servicio.TRANSPORTE)
-
-
 async def categoria_descarga(s: AsyncSession, tipo: str) -> tuple[str, str | None]:
-    """(carpeta, etiqueta de categoría) para una obra de `tipo`, como Radarr/Sonarr hoy."""
+    """(carpeta, etiqueta de categoría) para una obra de `tipo`, como Radarr/Sonarr."""
     cat = (await ajustes_app.leer(s, "descargas.categorias") or {}).get(tipo) or {}
     return cat.get("carpeta") or await ajustes_app.leer(s, "descargas.carpeta"), cat.get("etiqueta")
-
-
-def _opcional(clave: str) -> str | None:
-    try:
-        return str(secreto(clave))
-    except KeyError:
-        return None
 
 
 # ---------- búsqueda ----------
@@ -206,7 +191,7 @@ async def grab(s: AsyncSession, buscador: Buscador, r: Resultado, obra: Obra,
     d = await ad.descargar(r.release, buscador.origen)
     carpeta, categoria = await categoria_descarga(s, obra.tipo)
     etiquetas = [ETIQUETA] + ([categoria] if categoria else [])
-    tr = transmission()
+    tr, cliente_id = await clientes.abrir(s)
     try:
         h, _dup = await tr.anadir(torrent=d.torrent, magnet=d.magnet, carpeta=carpeta, etiquetas=etiquetas)
     finally:
@@ -214,10 +199,10 @@ async def grab(s: AsyncSession, buscador: Buscador, r: Resultado, obra: Obra,
     existente = (await s.execute(select(Descarga).where(Descarga.hash == h))).scalar_one_or_none()
     if existente:
         return existente
-    # torrent-duplicate: ya estaba en Transmission (de Javi o del stack anterior). Se sigue para
+    # torrent-duplicate: ya estaba en el cliente (añadido a mano o por otra herramienta). Se sigue para
     # saber cuándo está, pero es ajeno: nunca se quita ni se borran sus datos.
     fila = Descarga(
-        hash=h, obra_id=obra.id, episodio_id=episodio_id, indexador_id=r.indexador.id,
+        hash=h, cliente_id=cliente_id, obra_id=obra.id, episodio_id=episodio_id, indexador_id=r.indexador.id,
         release_id=release_fila.id if release_fila else None, nombre=r.release.titulo,
         estado="encolada", carpeta=None if _dup else carpeta, tamano=r.release.tamano,
         etiqueta=None if _dup else ETIQUETA, propia=not _dup,
@@ -225,7 +210,7 @@ async def grab(s: AsyncSession, buscador: Buscador, r: Resultado, obra: Obra,
     s.add(fila)
     await s.flush()
     eventos.registrar(s, "descarga_ajena" if _dup else "descarga_enviada",
-                      f"{'Ya estaba en Transmission (no se quitará)' if _dup else 'Enviado a Transmission'}: "
+                      f"{'Ya estaba en el cliente de descargas (no se quitará)' if _dup else 'Enviado al cliente de descargas'}: "
                       f"{r.release.titulo}", obra_id=obra.id, indexador=r.indexador.nombre, hash=h)
     return fila
 

@@ -4,7 +4,7 @@ from ecoarr.models.decision import Perfil, Release
 from ecoarr.models.catalogo import Alias, Episodio, Obra, Temporada
 from ecoarr.models.indexadores import Indexador, Llamada, Presupuesto
 from ecoarr.models.peticiones import Peticion, PeticionEpisodio, PeticionTemporada
-from ecoarr.models.descargas import Descarga
+from ecoarr.models.descargas import ClienteDescarga, Descarga
 from ecoarr.models.biblioteca import Fichero, Subtitulo
 from ecoarr.models.sistema import Ajuste, Evento, Trabajo
 
@@ -13,6 +13,7 @@ ESQUEMAS = (
 )
 
 __all__ = [
+    "ClienteDescarga",
     "ESQUEMAS", "Ajuste", "Alias", "Descarga", "Episodio", "Evento", "Fichero", "Indexador", "IntentoLogin", "Llamada",
     "Obra", "Perfil", "Peticion", "PeticionEpisodio", "PeticionTemporada", "Presupuesto", "Release", "Sesion", "Subtitulo", "Temporada",
     "Token", "Trabajo", "Usuario",

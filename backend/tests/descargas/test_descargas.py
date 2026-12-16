@@ -141,15 +141,96 @@ def test_carpeta_existente_de_la_obra():
     assert str(ruta_destino(d, ".mkv", "WEBDL-1080p", 1, 3)).startswith("/v/Series/Boticaria/Season 01/")
 
 
-async def test_transmission_y_categorias_por_defecto(sesion, monkeypatch):
+async def test_sin_cliente_ni_config_y_categorias_por_defecto(sesion, monkeypatch):
+    from ecoarr.descargas import clientes
     from ecoarr.indexadores import motor
 
-    monkeypatch.setattr(motor, "_opcional", lambda clave: None)
-    t = motor.transmission()
-    assert t.url == "http://192.168.1.100:9091/transmission/rpc"
-    await t.cerrar()
+    monkeypatch.setattr(clientes, "_opcional", lambda clave: None)
+    with pytest.raises(clientes.SinCliente):
+        await clientes.abrir(sesion)
     assert await motor.categoria_descarga(sesion, "pelicula") == ("/volume1/plex/downloads/radarr", "radarr")
     assert await motor.categoria_descarga(sesion, "serie") == ("/volume1/plex/downloads/sonarr", "sonarr")
+
+
+async def test_cliente_preferido_por_prioridad_y_respaldo_de_config(sesion, monkeypatch):
+    from ecoarr.descargas import clientes
+    from ecoarr.descargas.qbittorrent import QBittorrent
+    from ecoarr.models import ClienteDescarga
+
+    monkeypatch.setattr(clientes, "_opcional", lambda clave: "http://cfg:9091/transmission/rpc"
+                        if clave == "transmission.url" else None)
+    c, cid = await clientes.abrir(sesion)
+    assert isinstance(c, Transmission) and cid is None and c.url == "http://cfg:9091/transmission/rpc"
+    await c.cerrar()
+    a = ClienteDescarga(nombre="A", tipo="transmission", url="http://a:9091/transmission/rpc", prioridad=2)
+    b = ClienteDescarga(nombre="B", tipo="qbittorrent", url="http://b:8080", prioridad=1)
+    off = ClienteDescarga(nombre="Off", tipo="transmission", url="http://off:9091/transmission/rpc", prioridad=0,
+                          activo=False)
+    sesion.add_all([a, b, off])
+    await sesion.flush()
+    c, cid = await clientes.abrir(sesion)
+    assert isinstance(c, QBittorrent) and cid == b.id
+    await c.cerrar()
+    c, cid = await clientes.abrir(sesion, a.id)  # una descarga se sigue en su cliente
+    assert isinstance(c, Transmission) and cid == a.id
+    await c.cerrar()
+    c, cid = await clientes.abrir(sesion, off.id)  # aunque esté inactivo para descargas nuevas
+    assert cid == off.id
+    await c.cerrar()
+    c, cid = await clientes.abrir(sesion, 9999)  # borrado: el preferido
+    assert cid == b.id
+    await c.cerrar()
+
+
+def _torrent_bencode() -> bytes:
+    return b"d8:announce3:url4:infod6:lengthi5e4:name5:x.mkv12:piece lengthi16384e6:pieces0:ee"
+
+
+async def test_qbittorrent_login_anadir_y_estado():
+    import hashlib
+
+    from ecoarr.descargas.qbittorrent import QBittorrent, hash_magnet, infohash
+
+    tor = _torrent_bencode()
+    h = hashlib.sha1(b"d6:lengthi5e4:name5:x.mkv12:piece lengthi16384e6:pieces0:e").hexdigest()
+    assert infohash(tor) == h
+    assert hash_magnet("magnet:?xt=urn:btih:" + h.upper() + "&dn=x") == h
+    vistos, anadidos = [], []
+
+    def api(req: httpx.Request):
+        ruta = req.url.path
+        vistos.append(ruta)
+        if ruta == "/api/v2/auth/login":
+            ok = b"password=pw" in req.content
+            return httpx.Response(200, text="Ok." if ok else "Fails.", headers={"set-cookie": "SID=1; path=/"})
+        if req.headers.get("cookie") != "SID=1":
+            return httpx.Response(403)
+        if ruta == "/api/v2/app/version":
+            return httpx.Response(200, text="v5.0.0")
+        if ruta == "/api/v2/app/webapiVersion":
+            return httpx.Response(200, text="2.11")
+        if ruta == "/api/v2/torrents/info":
+            return httpx.Response(200, json=[{
+                "hash": h, "name": "x.mkv", "state": "uploading", "progress": 1.0, "ratio": 1.5,
+                "seeding_time": 60, "save_path": "/descargas/", "tags": "ecoarr, sonarr"}] if anadidos else [])
+        if ruta == "/api/v2/torrents/add":
+            anadidos.append(req.content)
+            return httpx.Response(200, text="Ok.")
+        return httpx.Response(200, text="")
+
+    q = QBittorrent("http://qb:8080/", "u", "pw", transporte=httpx.MockTransport(api))
+    assert await q.version() == "v5.0.0 (api 2.11)"
+    assert await q.anadir(torrent=tor, carpeta="/descargas", etiquetas=["ecoarr", "sonarr"]) == (h, False)
+    assert b"ecoarr,sonarr" in anadidos[0] and b"/descargas" in anadidos[0]
+    assert await q.anadir(torrent=tor) == (h, True)  # ya estaba: no se vuelve a añadir
+    assert len(anadidos) == 1
+    (t,) = await q.torrents([h])
+    assert (t.estado, t.terminado, t.carpeta, t.etiquetas) == ("sembrando", True, "/descargas", ["ecoarr", "sonarr"])
+    await q.cerrar()
+    malo = QBittorrent("http://qb:8080", "u", "mal", transporte=httpx.MockTransport(api))
+    with pytest.raises(Exception, match="rechazadas"):
+        await malo.version()
+    await malo.cerrar()
 
 
 def test_ajena_nunca_se_quita_y_no_se_borra_fuera_de_downloads():

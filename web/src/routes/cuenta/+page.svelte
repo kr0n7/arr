@@ -59,6 +59,11 @@
 		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
 	</a>
 
+	<a class="tarjeta fila enlace" href="/clientes">
+		<div><strong>Clientes de descarga</strong><div class="tenue pequeno">{data.yo?.rol === 'admin' ? 'Transmission o qBittorrent: añadir, quitar, probar y elegir el preferido' : 'Ver los clientes configurados'}</div></div>
+		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
+	</a>
+
 	<section class="tarjeta">
 		<h2>Tokens de API</h2>
 		<p class="tenue pequeno">Para scripts, Home Assistant o ECO: cabecera <code>Authorization: Bearer eco_…</code>. El token se muestra una sola vez.</p>
