@@ -86,7 +86,7 @@ def categorias(idx: Indexador, ad: Adaptador, tipo: str) -> list[str]:
 
 
 async def categoria_descarga(s: AsyncSession, tipo: str) -> tuple[str, str | None]:
-    """(carpeta, etiqueta de categoría) para una obra de `tipo`, como Radarr/Sonarr hoy."""
+    """(carpeta, etiqueta de categoría) para una obra de `tipo`, como Radarr/Sonarr."""
     cat = (await ajustes_app.leer(s, "descargas.categorias") or {}).get(tipo) or {}
     return cat.get("carpeta") or await ajustes_app.leer(s, "descargas.carpeta"), cat.get("etiqueta")
 

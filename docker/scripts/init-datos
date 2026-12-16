@@ -1,9 +1,8 @@
 #!/command/with-contenv bash
 # Prepara /data y, si Postgres es interno y no existe, inicializa el clúster.
 set -euo pipefail
-# Usuario de la app (uid 1000 por defecto). En el NAS: PUID=1026 PGID=100 (ACL de DSM sobre
-# /volume1/plex) y PGIDS_EXTRA con grupos adicionales separados por comas (p. ej. el de
-# sc-transmission, 177169: sus ficheros son 664 y protected_hardlinks exige escritura para enlazar).
+# Usuario de la app (uid 1000 por defecto): PUID, PGID y PGIDS_EXTRA (grupos adicionales separados
+# por comas, p. ej. el del cliente torrent: protected_hardlinks exige escritura para enlazar).
 if [ -n "${PGID:-}" ] && [ "$(id -g ecoarr)" != "$PGID" ]; then
   if getent group "$PGID" >/dev/null; then usermod -g "$PGID" ecoarr; else groupmod -o -g "$PGID" ecoarr && usermod -g ecoarr ecoarr; fi
 fi

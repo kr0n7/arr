@@ -1,4 +1,4 @@
-# Ejemplo para el NAS (no aplicado). Un solo servicio: Postgres, API y worker van dentro.
+# Ejemplo de despliegue. Un solo servicio: PostgreSQL, API y worker van dentro.
 services:
   ecoarr:
     image: ghcr.io/kr0n7/ecoarr:latest
@@ -8,18 +8,18 @@ services:
       - "8080:8080"
     environment:
       TZ: Europe/Madrid
-      # Usuario de la app: el de DSM con acceso a /volume1/plex, y el grupo de sc-transmission
-      # para poder hacer hardlinks de sus ficheros (664; protected_hardlinks pide escritura)
-      PUID: "1026"
-      PGID: "100"
-      PGIDS_EXTRA: "177169"
+      # Usuario de la app: necesita escribir en la biblioteca y poder hacer hardlink de lo que
+      # descarga el cliente torrent. PGIDS_EXTRA añade grupos (p. ej. el del cliente torrent).
+      PUID: "1000"
+      PGID: "1000"
+      # PGIDS_EXTRA: "1001"
       # IPs de proxies inversos de confianza para X-Forwarded-For (por defecto solo 127.0.0.1)
       # ECOARR_PROXIES_CONFIANZA: "127.0.0.1"
       # Solo la primera vez, si no quieres usar la pantalla de configuración inicial:
-      # ECOARR_ADMIN_USUARIO: javi
+      # ECOARR_ADMIN_USUARIO: admin
       # ECOARR_ADMIN_PASSWORD: cambia-esto
     volumes:
-      - /volume1/docker/ecoarr/data:/data            # Postgres y datos persistentes
-      - /volume1/docker/ecoarr/secretos.toml:/run/secrets/ecoarr.toml:ro
-      - /volume1/plex:/volume1/plex                  # descargas y biblioteca (mismas rutas que hoy, para hardlinks)
+      - /srv/ecoarr/data:/data                                  # PostgreSQL y datos persistentes
+      - /srv/ecoarr/secretos.toml:/run/secrets/ecoarr.toml:ro   # credenciales
+      - /srv/media:/srv/media    # descargas y biblioteca, con la misma ruta que ve el cliente torrent
     mem_limit: 768m

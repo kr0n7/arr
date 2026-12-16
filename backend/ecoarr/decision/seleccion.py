@@ -1,6 +1,6 @@
 """Selección de release con las reglas del plan (§6).
 
-El parseo del nombre lo hace ecoarr.catalogo.parser (hilo de catálogo):
+El parseo del nombre lo hace ecoarr.catalogo.parser:
 `parsear_release(nombre) -> ReleaseInfo` y `emparejar(release, obra) -> float`.
 Aquí solo se usa la vista `InfoRelease`, que se construye con `info_desde()`
 leyendo atributos de ReleaseInfo de forma tolerante.

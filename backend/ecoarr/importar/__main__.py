@@ -47,7 +47,7 @@ def argumentos(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--credenciales", type=Path, default=datos / "usuarios.txt",
                    help="contraseñas iniciales de los usuarios creados desde Seerr (0600)")
     p.add_argument("--usuario", type=_par, action="append", metavar="SEERR=ECOARR",
-                   help="renombra un usuario de Seerr (p. ej. javucio=javi para unirlo al admin existente)")
+                   help="renombra un usuario de Seerr (p. ej. viejo=admin para unirlo al admin existente)")
     p.add_argument("--dias-grabs", type=int, default=30,
                    help="adopta grabs sin importar de los últimos N días (0 = ninguno)")
     p.add_argument("--escanear-peliculas", action="append", metavar="RAIZ", nargs="?",

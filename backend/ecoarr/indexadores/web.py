@@ -311,7 +311,7 @@ class PuntoTorrent(MotorWeb):
 
 class UnionFansub(MotorWeb):
     """Plantilla UNIONFANSUB (login por formulario). Va con perfil de huella «ecoarr»:
-    bajo demanda, sin RSS, presupuesto bajo (decisión de Javi, aceptado por su admin)."""
+    bajo demanda, sin RSS y con presupuesto bajo."""
     tipo = "unionfansub"
 
     def __init__(self, cfg, cliente, plantilla: Plantilla | None = None) -> None:

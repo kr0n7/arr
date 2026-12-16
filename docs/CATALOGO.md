@@ -3,11 +3,11 @@
 Módulo `backend/ecoarr/catalogo/`. Un solo catálogo: TMDB en es-ES, para películas y series.
 IMDb y TVDB solo se guardan como ids externos (`obra.ids_externos`), nunca como clave.
 
-## Qué arregla respecto a Seerr/Sonarr/Radarr
+## Qué resuelve respecto a Seerr/Sonarr/Radarr
 
-| Problema hoy | Cómo se resuelve aquí |
+| Problema | Cómo se resuelve aquí |
 |---|---|
-| Sonarr usa TVDB y Seerr/Radarr TMDB: la traducción de ids falla o cae en otra serie | Todo es TMDB. TVDB solo se usa una vez, en la migración (`resolver_externo` con `/find`); si TMDB no tiene el enlace, va al informe, no se adivina |
+| Sonarr usa TVDB y Seerr/Radarr TMDB: la traducción de ids falla o cae en otra serie | Todo es TMDB. TVDB solo se usa para resolver ids en la migración y para la numeración oficial (`resolver_externo` con `/find`); si TMDB no tiene el enlace, va al informe, no se adivina |
 | Seerr en inglés y sin región | `language=es-ES` y `region=ES` en todas las llamadas; listados de cines/estrenos de España |
 | «Amelie 2001» o «La casa de papel temporada 2» devuelven 0 resultados en TMDB | `analizar_consulta` saca el año (va como filtro) y quita «temporada N», «S02», «2x05». Si el año no da nada, se repite sin año |
 | Sin tildes o con artículo no encuentra | Variantes: tal cual, sin tildes, sin artículo inicial |
@@ -18,7 +18,7 @@ IMDb y TVDB solo se guardan como ids externos (`obra.ids_externos`), nunca como 
 
 ## Temporadas oficiales (modelo híbrido TMDB + TVDB)
 
-Caso real, comprobado en themoviedb.org el 15-12-2026: «Los diarios de la boticaria» (TMDB 220542) tiene en TMDB **una** temporada de 60 episodios más 62 especiales; oficialmente (y en los trackers) son 3 temporadas. TMDB tiene dos episode groups: «Seasons» (Producción: Specials, Season 1, 2 y 3) y «Cours» (TV: 4 cours de 12).
+Ejemplo: «Los diarios de la boticaria» (TMDB 220542) tiene en TMDB **una** temporada de 60 episodios más 62 especiales; oficialmente (y en los trackers) son 3 temporadas. TMDB tiene dos episode groups: «Seasons» (Producción: Specials, Season 1, 2 y 3) y «Cours» (TV: 4 cours de 12).
 
 - Cada episodio TMDB lleva `numero_absoluto` (orden de emisión sin especiales).
 - Cada serie puede tener `catalogo.obra.mapa_temporadas` (migración `0002_catalogo_mapa`): tramos «temporada oficial → rango de absolutos», p. ej. `1: 1-24`, `2: 25-48`, `3: 49-60`.
@@ -36,7 +36,7 @@ Caso real, comprobado en themoviedb.org el 15-12-2026: «Los diarios de la botic
 | `GET /catalogo/tendencias?tipo=&ventana=day\|week&pagina=1` | `Pagina` |
 | `GET /catalogo/listados` | claves: `cines`, `proximamente`, `peliculas_populares`, `series_en_emision`, `series_hoy`, `series_populares` |
 | `GET /catalogo/listados/{clave}?pagina=1` | `Pagina` |
-| `GET /catalogo/{pelicula\|serie}/{tmdb_id}` | `Ficha` = ResultadoBusqueda + `resumen, generos, duracion_min, fecha_estreno, en_emision, estado_tmdb, idioma_original, temporadas[{numero, nombre, episodios, fecha_emision, estado, tmdb_temporadas, lista}], peticion_id, ids, alias, grupos_episodios`. Si la serie tiene mapa, `temporadas` son las oficiales (boticaria: 3). `lista` trae los episodios cuando ya se conocen (obra en biblioteca o con mapa); vacía = pedirlos a `/episodios` |
+| `GET /catalogo/{pelicula\|serie}/{tmdb_id}` | `Ficha` = ResultadoBusqueda + `resumen, generos, duracion_min, fecha_estreno, en_emision, estado_tmdb, idioma_original, temporadas[{numero, nombre, episodios, fecha_emision, estado, tmdb_temporadas, lista}], peticion_id, ids, alias, grupos_episodios`. Si la serie tiene mapa, `temporadas` son las oficiales (en el ejemplo, 3). `lista` trae los episodios cuando ya se conocen (obra en biblioteca o con mapa); vacía = pedirlos a `/episodios` |
 | `GET /catalogo/serie/{tmdb_id}/episodios?temporada=N` | Episodios de la temporada tal como sale en la ficha: `[{temporada, numero, tmdb_temporada, tmdb_numero, absoluto, titulo, fecha_emision, estado}]`. Al pedir se manda `tmdb_temporada/tmdb_numero` |
 | `GET /catalogo/obras/{obra_id}/mapa-temporadas` | `{"mapa", "texto"}` |
 | `PUT /catalogo/obras/{obra_id}/mapa-temporadas` `[A]` | `{"texto": "1: 1-24\n2: 25-48\n3: 49-"}`; vacío lo borra |
@@ -46,7 +46,7 @@ Estados (`estado`): `no_disponible`, `vigilado` (se sigue, nadie lo ha pedido), 
 | `GET /catalogo/parsear?nombre=` | `ReleaseInfo` (depuración) |
 
 `ResultadoBusqueda`: `tmdb_id, tipo, titulo, titulo_original, anio, sinopsis, poster, fondo, popularidad, nota, anime, en_biblioteca, obra_id, estado, puntuacion, coincide_con`.
-`estado`: `no_disponible | pedido | descargando | parcial | disponible` (parcial y disponible cuentan episodios emitidos y vigilados con fichero). `anime` = animación + japonés.
+`estado`: `no_disponible | vigilado | pedido | descargando | parcial | disponible` (parcial y disponible cuentan episodios emitidos y vigilados con fichero). `anime` = animación + japonés.
 `Pagina`: `items, pagina, total_paginas, total` (TMDB pagina de 20 en 20).
 Imágenes: URL completa de `image.tmdb.org` (`w500` pósters, `w1280` fondos, `w300` episodios).
 
@@ -54,7 +54,7 @@ Imágenes: URL completa de `image.tmdb.org` (`w500` pósters, `w1280` fondos, `w
 
 `catalogo.actualizar_obra` `{"obra_id"}`: refresca ficha y alias (los manuales se conservan), crea o actualiza temporadas y episodios sin tocar `vigilada`/`vigilado`, rellena `numero_absoluto` (según `orden_episodios`: `emision`, `absoluto` o `grupo:<id>`) y recalcula el mapa de temporadas si no es manual. Temporada 0 (especiales) nace no vigilada.
 
-## Para el hilo de indexadores
+## Uso desde código
 
 ```python
 from ecoarr.catalogo import parsear_release, emparejar, consultas_texto, filtrar_releases

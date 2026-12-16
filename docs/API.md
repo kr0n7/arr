@@ -1,8 +1,6 @@
-# Eco ARR · Contratos del núcleo (API, modelos, cola, gobernador)
+# Eco ARR · Contrato de la API (endpoints, modelo de datos, cola, gobernador)
 
-Estado: v1, vigente. Rama del núcleo: `claude/project-thread-cpiout`.
-Este documento es el contrato que consumen la GUI, el catálogo TMDB y los indexadores/Transmission.
-Si necesitas cambiar algo de aquí, pídelo al hilo del núcleo; no lo cambies por tu cuenta.
+Versión v1. Es el contrato que consumen la GUI y cualquier cliente externo. Un cambio aquí se hace en el mismo PR que lo implementa.
 
 ## 1. Convenciones
 
@@ -32,7 +30,7 @@ Dos vías, ambas resuelven a un usuario y un ámbito efectivo.
 - `POST /api/v1/auth/password` `{"actual","nueva"}` → cambia la contraseña propia y cierra el resto de sesiones.
 - Contraseñas: argon2id, mínimo 8 caracteres.
 
-### 2.2 Token API (scripts, Home Assistant, ECO)
+### 2.2 Token API (scripts, domótica, otros agentes)
 
 - Cabecera `Authorization: Bearer eco_<prefijo>_<secreto>`.
 - Se crean en `POST /api/v1/tokens` `{"nombre","ambito","caduca_en"?: fecha|null}`; la respuesta trae `token` en claro **una sola vez**. Se guarda solo `prefijo` + SHA-256 del secreto.
@@ -47,7 +45,7 @@ Jerarquía: `admin` ⊃ `peticiones` ⊃ `lectura`.
 |---|---|
 | `lectura` | Todo `GET` excepto usuarios y ajustes de sistema |
 | `peticiones` | `lectura` + crear/cancelar peticiones propias, añadir obras desde peticiones |
-| `admin` | Todo: usuarios, indexadores, ajustes, aprobar peticiones, trabajos manuales |
+| `admin` | Todo: usuarios, indexadores, clientes de descarga, ajustes, aprobar peticiones, trabajos manuales |
 
 Rol de usuario: `admin` o `usuario`. Sesión de `admin` → ámbito `admin`; de `usuario` → `peticiones`.
 Un token no puede tener más ámbito que su dueño (usuario normal → máx. `peticiones`).
@@ -72,9 +70,9 @@ Si el rol del dueño baja, el ámbito efectivo del token se recorta al del rol.
 - `PATCH /obras/{id}` `[A]` (`vigilada`, `raiz`, `perfil_id`, `orden_episodios`), `DELETE /obras/{id}` `[A]` (no toca disco).
 - `GET /obras/{id}/temporadas` `[L]` con episodios.
 
-### Catálogo TMDB (lo implementa el hilo de catálogo)
-- Prefijo reservado: `/api/v1/catalogo/*` (búsqueda, descubrir, ficha TMDB). Ámbito `[L]`.
-- El hilo de catálogo escribe su router en `ecoarr/catalogo/api.py` y lo añade a `ROUTERS`. La persistencia de obras/alias usa directamente las tablas de `ecoarr.models.catalogo` (con `pg_trgm` sobre `alias.titulo_normalizado`, extensión creada en la migración inicial).
+### Catálogo TMDB
+- `/api/v1/catalogo/*` (búsqueda, novedades, ficha, episodios, mapa de temporadas). Ámbito `[L]`. Detalle en [CATALOGO.md](CATALOGO.md).
+- Router en `ecoarr/catalogo/api.py`. La persistencia de obras/alias usa directamente las tablas de `ecoarr.models.catalogo` (con `pg_trgm` sobre `alias.titulo_normalizado`, extensión creada en la migración inicial).
 
 ### Peticiones
 - `GET /peticiones` `[L]` (usuario no admin: solo las suyas) filtro `estado`, más recientes primero.
@@ -93,9 +91,17 @@ Si el rol del dueño baja, el ámbito efectivo del token se recorta al del rol.
 - `GET /indexadores/{id}/llamadas` `[L]` (historial del gobernador).
 - `POST /indexadores/{id}/probar` `[A]` → encola `indexadores.probar` y devuelve el trabajo.
 
+### Clientes de descarga
+- `GET /clientes-descarga/tipos` `[L]` → `[{"tipo","nombre","url","secreto_ref","secreto_presente"}]` (`transmission`, `qbittorrent`).
+- `GET /clientes-descarga` `[L]` (ordenados por prioridad), `GET /clientes-descarga/{id}` `[L]` → `{"id","nombre","tipo","url","usuario","secreto_ref","ajustes","prioridad","activo","creado","actualizado","secreto_presente","preferido"}`. `preferido` = el que recibe las descargas nuevas (activo de menor prioridad).
+- `POST /clientes-descarga` `[A]` `{"nombre","tipo","url","usuario"?,"secreto_ref"?,"prioridad"?: 1,"activo"?: true}`. 409 si el nombre existe.
+- `PATCH /clientes-descarga/{id}` `[A]`, `DELETE /clientes-descarga/{id}` `[A]` (sus descargas en curso pasan al preferido).
+- `POST /clientes-descarga/{id}/probar` `[A]` → `{"ok","version","error"}`, síncrono.
+- La contraseña nunca pasa por la API: está en el fichero de secretos, sección `secreto_ref`, clave `password`.
+
 ### Descargas
 - `GET /descargas` `[L]` filtro `estado`, `obra_id`. `GET /descargas/{id}` `[L]`.
-- `DELETE /descargas/{id}` `[A]` (solo registro; quitar de Transmission lo decide el hilo de descargas respetando el seed).
+- `DELETE /descargas/{id}` `[A]` (solo el registro; el torrent lo quita el seguimiento cuando se cumple el seed).
 
 ### Trabajos (cola)
 - `GET /trabajos` `[L]` filtros `estado`, `tipo`. `GET /trabajos/{id}` `[L]`.
@@ -105,7 +111,7 @@ Si el rol del dueño baja, el ámbito efectivo del token se recorta al del rol.
 
 ## 4. Modelo de datos (PostgreSQL, un esquema por módulo)
 
-Una sola base `ecoarr`. Tablas en `backend/ecoarr/models/`. Migraciones Alembic en `backend/migrations/` (solo el núcleo crea migraciones de estas tablas; si otro hilo necesita columnas o tablas nuevas, añade una migración nueva encadenada a la última, nunca edita una existente).
+Una sola base `ecoarr`. Tablas en `backend/ecoarr/models/`. Migraciones Alembic en `backend/migrations/`: una nueva siempre se encadena a la última y nunca se edita una existente.
 
 **acceso**
 - `usuario`: id, usuario (único), password_hash, rol (`admin`|`usuario`), activo, creado, actualizado.
@@ -122,19 +128,21 @@ Una sola base `ecoarr`. Tablas en `backend/ecoarr/models/`. Migraciones Alembic 
 **peticiones**
 - `peticion`: id, obra_id, usuario_id, estado, motivo, creada, actualizada, aprobada_por, aprobada_en.
 - `peticion_temporada`: peticion_id, numero.
+- `peticion_episodio`: peticion_id, temporada, numero (numeración TMDB; limita esa temporada a esos episodios).
 
 **decision**
 - `perfil`: id, nombre (único), calidades (jsonb lista), max_mb_minuto, idioma_requerido, preferir_castellano, permitir_mejoras.
 - `release` (los rellena indexadores): id, indexador_id, obra_id, episodio_id, titulo, guid, url_descarga, tamano, seeders, publicado, parseo (jsonb), puntuacion, rechazo (texto o null), visto.
 
 **indexadores**
-- `indexador`: id, nombre (único), tipo (`hdolimpo`|`puntotorrent`|`manual`, clave del adaptador), url_base, ajustes (jsonb, nada secreto), secreto_ref (clave en el fichero de secretos), perfil_huella (`automatismo`|`usuario`|`ecoarr`), cabeceras (jsonb, solo perfil usuario), prioridad, activo, creado, actualizado.
+- `indexador`: id, nombre (único), tipo (`hdolimpo`|`puntotorrent`|`unionfansub`|`manual`, clave del adaptador), url_base, ajustes (jsonb, nada secreto), secreto_ref (clave en el fichero de secretos), perfil_huella (`automatismo`|`usuario`|`ecoarr`), cabeceras (jsonb, solo perfil usuario), prioridad, activo, creado, actualizado.
 - `presupuesto`: id, indexador_id, ventana_segundos, max_consultas (null = sin límite), max_grabs (null = sin límite), intervalo_min_segundos.
 - `llamada`: id, indexador_id, tipo (`consulta`|`grab`|`rss`|`login`|`prueba`), origen (`rss`|`busqueda`|`peticion`|`manual`), fecha, resultado (`ok`|`error`|`bloqueado`|`pendiente`), codigo_http, latencia_ms, detalle.
   `rss` y `login` cuentan como consulta.
 
 **descargas**
-- `descarga`: id, hash (único), obra_id, episodio_id, indexador_id, release_id, nombre, estado (`encolada`|`descargando`|`sembrando`|`importada`|`fallida`|`eliminada`), carpeta, progreso (0-1), tamano (bytes), velocidad_bps, eta_segundos, ratio, segundos_seed, etiqueta, propia (false = torrent que ya existía, duplicado o adoptado: nunca se quita ni se borran sus datos), creado, actualizado.
+- `cliente`: id, nombre (único), tipo (`transmission`|`qbittorrent`), url, usuario, secreto_ref, ajustes (jsonb), prioridad (menor = preferido), activo, creado, actualizado.
+- `descarga`: id, hash (único), cliente_id (→ cliente, null = el preferido o el de la configuración), obra_id, episodio_id, indexador_id, release_id, nombre, estado (`encolada`|`descargando`|`sembrando`|`importada`|`fallida`|`eliminada`), carpeta, progreso (0-1), tamano (bytes), velocidad_bps, eta_segundos, ratio, segundos_seed, etiqueta, propia (false = torrent que ya existía, duplicado o adoptado: nunca se quita ni se borran sus datos), creado, actualizado.
 
 **biblioteca**
 - `fichero`: id, obra_id, episodio_id, descarga_id, ruta (única), tamano, calidad, duracion_seg, audio (jsonb, idiomas), subs (jsonb, idiomas internos), dispositivo (st_dev), inodo (st_ino), creado, actualizado.
@@ -154,7 +162,7 @@ Cola en PostgreSQL (`sistema.trabajo`, `FOR UPDATE SKIP LOCKED` + `LISTEN/NOTIFY
 Campos: id, tipo, payload (jsonb), estado (`pendiente`|`en_curso`|`hecho`|`fallido`|`cancelado`), prioridad (menor = antes), intentos, max_intentos (3), programado_para, clave_unica (si hay otro pendiente/en curso con la misma clave no se duplica), creado, iniciado, terminado, error, resultado (jsonb).
 Reintento con espera exponencial (30 s · 4^intento). Un trabajo `en_curso` más de 30 min se considera huérfano y vuelve a `pendiente`.
 
-Registrar un tipo (cualquier hilo, en su módulo):
+Registrar un tipo (en su módulo, listado en `MODULOS_TRABAJOS`):
 
 ```python
 from ecoarr.jobs import trabajo, periodico, encolar, Contexto
@@ -175,12 +183,12 @@ await encolar(sesion, "peticiones.procesar", {"peticion_id": 5}, clave_unica="pe
 Para que el worker cargue tu módulo, añade su ruta a `MODULOS_TRABAJOS` en `backend/ecoarr/jobs/registro.py`.
 Lanzar `ecoarr.jobs.ErrorDefinitivo` marca el trabajo `fallido` sin reintentar; `ecoarr.indexadores.gobernador.PresupuestoAgotado` lo reprograma para `libre_desde`.
 
-Tipos que el núcleo encola y otros hilos implementan:
+Tipos principales:
 
 | Tipo | Payload | Dueño |
 |---|---|---|
 | `catalogo.actualizar_obra` | `{"obra_id"}` | catálogo |
-| `peticiones.procesar` | `{"peticion_id"}` | indexadores (buscar → decidir → enviar a Transmission) |
+| `peticiones.procesar` | `{"peticion_id"}` | indexadores (buscar → decidir → enviar al cliente de descargas) |
 | `indexadores.probar` | `{"indexador_id"}` | indexadores |
 
 El núcleo implementa `sistema.limpieza` (sesiones caducadas, llamadas > 90 días, trabajos terminados > 30 días).
@@ -209,7 +217,7 @@ async with reservar(sesion, indexador_id, tipo="consulta", origen="busqueda") as
 - El jitter aleatorio del perfil `usuario` lo pone el adaptador antes de `reservar()`.
 
 Presupuesto por defecto al crear un indexador sin presupuestos (`gobernador.PRESUPUESTO_DEFECTO`):
-- `automatismo`: 1 día, 300 consultas, 10 grabs, 2 s de intervalo (igual que hoy en Prowlarr).
+- `automatismo`: 1 día, 300 consultas, 10 grabs, 2 s de intervalo (los valores por defecto de Prowlarr para trackers privados habituales).
 - `usuario`: 1 día, 60 consultas, 5 grabs, 20 s de intervalo.
 - `ecoarr` (se identifica honestamente como `EcoARR/<ecoarr.__version__>`, sin RSS): 1 día, 30 consultas, 5 grabs, 30 s de intervalo.
 
@@ -226,12 +234,10 @@ token = "..."
 usuario = "..."
 password = "..."
 [transmission]
-url = "http://192.168.1.x:9091/transmission/rpc"
-usuario = "..."
 password = "..."
 ```
 
-Acceso: `from ecoarr.secretos import secreto; secreto("hdolimpo.token")` (lanza `KeyError` si falta). `indexador.secreto_ref` apunta a una sección (`"hdolimpo"`).
+Acceso: `from ecoarr.secretos import secreto; secreto("hdolimpo.token")` (lanza `KeyError` si falta). `indexador.secreto_ref` y `cliente.secreto_ref` apuntan a una sección (`"hdolimpo"`, `"transmission"`).
 
 ## 8. Configuración (variables de entorno)
 
@@ -244,10 +250,13 @@ Acceso: `from ecoarr.secretos import secreto; secreto("hdolimpo.token")` (lanza 
 | `ECOARR_ADMIN_USUARIO` / `ECOARR_ADMIN_PASSWORD` | — | Crea el primer admin al arrancar si no hay usuarios |
 | `ECOARR_WEB_DIR` | `/app/web` | Estáticos de la GUI (SvelteKit compilado) servidos en `/` |
 | `ECOARR_DATOS` | `/data` | Datos persistentes (Postgres en `/data/postgres`) |
+| `ECOARR_TRANSMISSION_URL` / `ECOARR_TRANSMISSION_USUARIO` | — | Respaldo si no hay clientes de descarga en la base |
 
-## 9. Estructura del código y dónde va cada hilo
+Lista completa en el [README](../README.md#variables-de-entorno).
 
-Todo el backend vive en `backend/` (paquete `backend/ecoarr/`, `backend/pyproject.toml`, Python 3.13, dependencias con pip/uv desde `pyproject.toml`; añade las tuyas ahí).
+## 9. Estructura del código
+
+Todo el backend vive en `backend/` (paquete `backend/ecoarr/`, `backend/pyproject.toml`, Python 3.13, dependencias en `pyproject.toml`).
 
 ```
 backend/ecoarr/
@@ -258,15 +267,16 @@ backend/ecoarr/
   auth/              contraseñas, sesiones, tokens, dependencias de ámbito
   api/v1/            routers; añade el tuyo a ROUTERS en api/v1/__init__.py
   jobs/              cola, registro, worker, planificador
-  indexadores/       gobernador.py (núcleo) + adaptadores (hilo indexadores)
-  descargas/         Transmission (hilo indexadores)
-  catalogo/          TMDB, búsqueda, alias (hilo catálogo)
+  indexadores/       gobernador, adaptadores, plantillas, motor de búsqueda, RSS
+  descargas/         clientes torrent, seguimiento, importación, Plex, seed
+  catalogo/          TMDB, TVDB, búsqueda, alias, numeración
+  importar/          migración desde Sonarr/Radarr/Prowlarr/Seerr
 backend/migrations/  Alembic
 backend/tests/       pytest (Postgres real; ver backend/README.md)
-web/                 GUI (hilo GUI); se compila a estático y se copia a /app/web
+web/                 GUI; se compila a estático y se copia a /app/web
 ```
 
-Dependencias de ámbito para tus routers:
+Dependencias de ámbito para los routers:
 
 ```python
 from ecoarr.auth.deps import requiere, Actor   # Actor: usuario + ambito + via ("sesion"|"token")
@@ -280,4 +290,4 @@ async def buscar(q: str, actor: Actor = Depends(requiere("lectura")), s = Depend
 
 Una imagen (`Dockerfile` en la raíz), tres procesos bajo s6-overlay: `postgres` (17, solo socket unix `/run/postgresql`, sin TCP), `app` (uvicorn, puerto 8080) y `worker`. Volumen `/data`. Al arrancar, el servicio `migrar` crea rol y base si faltan y aplica `alembic upgrade head` antes de levantar `app` y `worker`.
 La GUI se compila en un stage de Node si existe `web/package.json` (`npm run build`, salida `web/build/`) y se copia a `/app/web`. El backend sirve `/_app/*` y los ficheros estáticos, y cae a `index.html` para el resto de rutas que no empiezan por `/api/`.
-Ejemplo de despliegue: `compose.example.yaml` (no aplicado en el NAS).
+Ejemplo de despliegue: `compose.example.yaml`.

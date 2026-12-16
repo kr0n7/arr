@@ -1,6 +1,6 @@
 # docker · arranque del contenedor
 
-Una imagen ([`../Dockerfile`](../Dockerfile)) con tres procesos supervisados por [s6-overlay](https://github.com/just-containers/s6-overlay) v3. Uso y configuración: [README raíz](../README.md#instalación-en-el-nas-docker).
+Una imagen ([`../Dockerfile`](../Dockerfile)) con tres procesos supervisados por [s6-overlay](https://github.com/just-containers/s6-overlay) v3. Uso y configuración: [README raíz](../README.md#instalación).
 
 ## Servicios (`s6-rc.d/`)
 
@@ -22,7 +22,7 @@ Si un servicio de la etapa 2 falla, el contenedor se detiene (`S6_BEHAVIOUR_IF_S
 
 ## Usuario (`PUID`, `PGID`, `PGIDS_EXTRA`)
 
-`init-datos` ajusta el usuario `ecoarr` antes de arrancar nada: `PUID` (uid), `PGID` (grupo principal; si ya existe un grupo con ese gid, se usa) y `PGIDS_EXTRA` (gids adicionales separados por comas). En el NAS: `PUID=1026`, `PGID=100` (ACL de DSM sobre `/volume1/plex`) y `PGIDS_EXTRA=177169` (sc-transmission: sus ficheros son 664 y `protected_hardlinks` exige permiso de escritura para enlazarlos). Lo usan la API, el worker, las migraciones y el importador (`s6-setuidgid ecoarr`).
+`init-datos` ajusta el usuario `ecoarr` antes de arrancar nada: `PUID` (uid), `PGID` (grupo principal; si ya existe un grupo con ese gid, se usa) y `PGIDS_EXTRA` (gids adicionales separados por comas). El usuario necesita escribir en la biblioteca y, para hacer hardlink de lo que descarga el cliente torrent, permiso de escritura sobre esos ficheros (`protected_hardlinks` del kernel lo exige). Lo habitual es usar el mismo uid que el cliente torrent o añadir su grupo con `PGIDS_EXTRA`. Ejemplo en Synology con el paquete Transmission: `PUID` del usuario de DSM con acceso a la carpeta compartida, `PGID=100` (users) y `PGIDS_EXTRA` con el gid de `sc-transmission`. Lo usan la API, el worker, las migraciones y el importador (`s6-setuidgid ecoarr`).
 
 ## Imagen
 

@@ -39,7 +39,9 @@ pytest -q                               # vacía y migra ecoarr_test al empezar
 | `tests/catalogo/` | Búsqueda, parser, emparejamiento, TVDB y numeración de temporadas |
 | `tests/indexadores/` | HD-Olimpo, indexadores web y plantillas (fixtures en `fixtures/`), trabajos |
 | `tests/decision/` | Selección de releases |
-| `tests/descargas/` | Transmission, seguimiento, importación y seed |
+| `tests/descargas/` | Transmission, qBittorrent, selección de cliente, seguimiento, importación y seed |
+| `tests/test_clientes_descarga.py` | API de clientes de descarga |
+| `tests/importar/` | Importador desde Sonarr/Radarr/Prowlarr/Seerr |
 | `tests/subtitulos/` | Búsqueda de subtítulos |
 
 Ningún test sale a la red: todo va con `httpx.MockTransport`. Los secretos de prueba están en `tests/secretos_test.toml` (valores falsos).

@@ -13,7 +13,7 @@ ecoarr: herramienta que se identifica a sí misma, para sitios que aceptan
   `EcoARR/<versión> (+bajo demanda)`, cabeceras mínimas, jitter pequeño.
   El ritmo bajo (sin RSS, caché, límites) lo ponen la plantilla y el presupuesto.
 
-usuario: cabeceras de navegador que configura Javi en la web (User-Agent y
+usuario: cabeceras de navegador que se configuran por indexador (User-Agent y
   Accept-Language obligatorios), Referer de la propia web y ritmo conservador
   (jitter antes de cada petición y presupuestos bajos). No ejecuta JS, no baja
   recursos, no iguala TLS de navegador ni resuelve captchas.

@@ -109,7 +109,7 @@ class Informe:
 
 
 def mapear(ruta: str, rutas: list[tuple[str, str]]) -> str:
-    """Ruta de Sonarr/Radarr (/data/...) -> ruta del NAS/contenedor (/volume1/plex/...)."""
+    """Ruta de Sonarr/Radarr (/data/...) -> ruta del contenedor (/volume1/plex/...)."""
     for remota, local in rutas:
         remota = remota.rstrip("/")
         if ruta == remota or ruta.startswith(remota + "/"):
