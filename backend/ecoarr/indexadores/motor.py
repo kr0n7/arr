@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ecoarr import ajustes_app, eventos
+from ecoarr.config import ajustes
 from ecoarr.catalogo import emparejar, parsear_release
 from ecoarr.catalogo.emparejar import consultas_texto
 from ecoarr.decision.seleccion import Evaluacion, Objetivo, PerfilDecision, elegir, evaluar, info_desde
@@ -85,8 +86,16 @@ def categorias(idx: Indexador, ad: Adaptador, tipo: str) -> list[str]:
 
 
 def transmission() -> Transmission:
-    return Transmission(secreto("transmission.url"), _opcional("transmission.usuario"),
+    cfg = ajustes()
+    return Transmission(_opcional("transmission.url") or cfg.transmission_url,
+                        _opcional("transmission.usuario") or cfg.transmission_usuario,
                         _opcional("transmission.password"), transporte=servicio.TRANSPORTE)
+
+
+async def categoria_descarga(s: AsyncSession, tipo: str) -> tuple[str, str | None]:
+    """(carpeta, etiqueta de categoría) para una obra de `tipo`, como Radarr/Sonarr hoy."""
+    cat = (await ajustes_app.leer(s, "descargas.categorias") or {}).get(tipo) or {}
+    return cat.get("carpeta") or await ajustes_app.leer(s, "descargas.carpeta"), cat.get("etiqueta")
 
 
 def _opcional(clave: str) -> str | None:
@@ -187,24 +196,29 @@ async def grab(s: AsyncSession, buscador: Buscador, r: Resultado, obra: Obra,
                release_fila: Release | None, episodio_id: int | None) -> Descarga | None:
     ad = await buscador.adaptador(r.indexador)
     d = await ad.descargar(r.release, buscador.origen)
-    carpeta = await ajustes_app.leer(s, "descargas.carpeta")
+    carpeta, categoria = await categoria_descarga(s, obra.tipo)
+    etiquetas = [ETIQUETA] + ([categoria] if categoria else [])
     tr = transmission()
     try:
-        h, _dup = await tr.anadir(torrent=d.torrent, magnet=d.magnet, carpeta=carpeta, etiquetas=[ETIQUETA])
+        h, _dup = await tr.anadir(torrent=d.torrent, magnet=d.magnet, carpeta=carpeta, etiquetas=etiquetas)
     finally:
         await tr.cerrar()
     existente = (await s.execute(select(Descarga).where(Descarga.hash == h))).scalar_one_or_none()
     if existente:
         return existente
+    # torrent-duplicate: ya estaba en Transmission (de Javi o del stack anterior). Se sigue para
+    # saber cuándo está, pero es ajeno: nunca se quita ni se borran sus datos.
     fila = Descarga(
         hash=h, obra_id=obra.id, episodio_id=episodio_id, indexador_id=r.indexador.id,
         release_id=release_fila.id if release_fila else None, nombre=r.release.titulo,
-        estado="encolada", carpeta=carpeta, tamano=r.release.tamano, etiqueta=ETIQUETA,
+        estado="encolada", carpeta=None if _dup else carpeta, tamano=r.release.tamano,
+        etiqueta=None if _dup else ETIQUETA, propia=not _dup,
     )
     s.add(fila)
     await s.flush()
-    eventos.registrar(s, "descarga_enviada", f"Enviado a Transmission: {r.release.titulo}", obra_id=obra.id,
-                      indexador=r.indexador.nombre, hash=h)
+    eventos.registrar(s, "descarga_ajena" if _dup else "descarga_enviada",
+                      f"{'Ya estaba en Transmission (no se quitará)' if _dup else 'Enviado a Transmission'}: "
+                      f"{r.release.titulo}", obra_id=obra.id, indexador=r.indexador.nombre, hash=h)
     return fila
 
 

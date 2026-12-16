@@ -14,6 +14,11 @@ DEFECTOS: dict[str, Any] = {
     # Formato de UserAgentBuilder.cs. Sin confirmar byte a byte con una captura.
     "indexadores.prowlarr_user_agent": "Prowlarr/3.1.0.5799 (alpine 3.24.4)",
     "descargas.carpeta": "/volume1/plex/downloads",
+    # Categorías de Transmission que usan hoy Radarr y Sonarr (subcarpeta + etiqueta).
+    "descargas.categorias": {
+        "pelicula": {"etiqueta": "radarr", "carpeta": "/volume1/plex/downloads/radarr"},
+        "serie": {"etiqueta": "sonarr", "carpeta": "/volume1/plex/downloads/sonarr"},
+    },
     "descargas.mapeo_rutas": {"remota": "/volume1/plex", "local": "/volume1/plex"},
     "descargas.quitar_tras_seed": True,
     "seed.regla": {"ratio_minimo": 1.0, "segundos_minimos": 345600, "basta_una": True},

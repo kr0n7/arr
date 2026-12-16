@@ -148,3 +148,55 @@ async def test_seguimiento_importa_con_hardlink(sesion, red, tmp_path):
     assert f.inodo == video.stat().st_ino
     assert (await sesion.get(Peticion, p_id)).estado == "disponible"
     assert (await sesion.execute(select(Trabajo.tipo))).scalars().all() == ["subtitulos.buscar"]
+
+
+class RedDuplicado(Red):
+    """Transmission ya tiene el torrent (de Javi, sembrando desde la biblioteca)."""
+
+    def __call__(self, req):
+        if req.url.host != "hd-olimpo.club" and req.headers.get("x-transmission-session-id") == "S":
+            c = json.loads(req.content)
+            self.peticiones.append(req)
+            if c["method"] == "torrent-add":
+                return httpx.Response(200, json={"result": "success", "arguments": {
+                    "torrent-duplicate": {"hashString": "AA11", "id": 1, "name": self.nombre}}})
+            if c["method"] == "torrent-get":
+                return httpx.Response(200, json={"result": "success", "arguments": {"torrents": [{
+                    "id": 1, "hashString": "aa11", "name": self.nombre, "status": 6, "percentDone": 1.0,
+                    "uploadRatio": 50.0, "secondsSeeding": 10**8, "downloadDir": self.carpeta,
+                    "labels": [], "error": 0, "errorString": "", "files": []}]}})
+        return super().__call__(req)
+
+
+async def test_torrent_duplicado_es_ajeno_y_nunca_se_quita(sesion, monkeypatch, tmp_path):
+    from ecoarr.descargas.trabajos import seguimiento
+    from ecoarr.indexadores.trabajos import procesar
+
+    nombre = "Origen (2010) 1080p BluRay x264 Castellano AC3"
+    disney = tmp_path / "Peliculas" / "Disney"
+    video = disney / nombre / "origen.mkv"
+    video.parent.mkdir(parents=True)
+    with open(video, "wb") as f:
+        f.truncate(60 * 1024**2)
+    r = RedDuplicado(nombre, carpeta=str(disney))
+    monkeypatch.setattr(servicio, "TRANSPORTE", httpx.MockTransport(r))
+    monkeypatch.setattr(secretos, "_cache", {"hdolimpo": {"token": "T"}})
+    obra_id, idx_id, p_id = await _datos(sesion, raiz=str(tmp_path / "Peliculas"))
+    sesion.add(Ajuste(clave="descargas.carpeta", valor=str(tmp_path / "downloads")))
+    await sesion.commit()
+    await procesar(_ctx("peticiones.procesar"), {"peticion_id": p_id})
+    sesion.expire_all()
+    d = (await sesion.execute(select(Descarga))).scalar_one()
+    assert d.propia is False and d.etiqueta is None
+
+    for _ in range(3):  # seed sobradísimo: aun así, nada de torrent-remove
+        await seguimiento(_ctx("descargas.seguimiento"), {})
+    metodos = [json.loads(q.content)["method"] for q in r.peticiones if q.url.host != "hd-olimpo.club"]
+    assert "torrent-remove" not in metodos
+    sesion.expire_all()
+    d = (await sesion.execute(select(Descarga))).scalar_one()
+    assert d.estado == "importada"
+    f = (await sesion.execute(select(Fichero))).scalar_one()
+    assert f.ruta == str(video) and f.inodo == video.stat().st_ino  # registrado en su sitio, sin hardlink
+    assert video.stat().st_nlink == 1
+    assert (await sesion.get(Peticion, p_id)).estado == "disponible"

@@ -3,6 +3,7 @@
 encolada -> descargando -> [importar] -> importada (sigue sembrando)
          -> [reglas de seed cumplidas] -> eliminada
 Cualquier estado activo -> fallida si el torrent desaparece o da error.
+Una descarga ajena (propia=False: torrent que ya existía) nunca pasa a «quitar».
 `siguiente_paso` es pura: decide; el trabajo periódico ejecuta.
 """
 from __future__ import annotations
@@ -29,6 +30,7 @@ def siguiente_paso(
     regla: ReglaSeed,
     seed_minimo_tracker: int | None = None,
     quitar_tras_seed: bool = True,
+    propia: bool = True,
 ) -> Paso:
     if estado not in ACTIVOS:
         return Paso(estado)
@@ -48,6 +50,7 @@ def siguiente_paso(
     # importada
     if (
         quitar_tras_seed
+        and propia
         and ETIQUETA in torrent.etiquetas
         and puede_quitarse(torrent.ratio, torrent.segundos_seed, regla, seed_minimo_tracker)
     ):

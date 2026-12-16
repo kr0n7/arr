@@ -1,15 +1,32 @@
 #!/command/with-contenv bash
 # Prepara /data y, si Postgres es interno y no existe, inicializa el clúster.
 set -euo pipefail
+# Usuario de la app (uid 1000 por defecto). En el NAS: PUID=1026 PGID=100 (ACL de DSM sobre
+# /volume1/plex) y PGIDS_EXTRA con grupos adicionales separados por comas (p. ej. el de
+# sc-transmission, 177169: sus ficheros son 664 y protected_hardlinks exige escritura para enlazar).
+if [ -n "${PGID:-}" ] && [ "$(id -g ecoarr)" != "$PGID" ]; then
+  if getent group "$PGID" >/dev/null; then usermod -g "$PGID" ecoarr; else groupmod -o -g "$PGID" ecoarr && usermod -g ecoarr ecoarr; fi
+fi
+if [ -n "${PUID:-}" ] && [ "$(id -u ecoarr)" != "$PUID" ]; then
+  usermod -o -u "$PUID" ecoarr
+fi
+PGIDS_EXTRA="${PGIDS_EXTRA:-}"
+for g in ${PGIDS_EXTRA//,/ }; do
+  nombre="$(getent group "$g" | cut -d: -f1 || true)"
+  if [ -z "$nombre" ]; then nombre="ecoarr_g$g"; groupadd -o -g "$g" "$nombre"; fi
+  usermod -aG "$nombre" ecoarr
+done
+echo "[init-datos] ecoarr: $(id ecoarr)"
+GRUPO="$(id -gn ecoarr)"
 DATOS="${ECOARR_DATOS:-/data}"
 PGDATA="$DATOS/postgres"
 mkdir -p "$DATOS" /run/postgresql
 chown postgres:postgres /run/postgresql
 chmod 2775 /run/postgresql
 # Cookies de sesión de los indexadores (las escribe el worker como ecoarr)
-mkdir -p "$DATOS/sesiones"
-chown ecoarr:ecoarr "$DATOS/sesiones"
-chmod 700 "$DATOS/sesiones"
+mkdir -p "$DATOS/sesiones" "$DATOS/importacion"
+chown -R ecoarr:"$GRUPO" "$DATOS/sesiones" "$DATOS/importacion"
+chmod 700 "$DATOS/sesiones" "$DATOS/importacion"
 if [ "${ECOARR_PG_INTERNO:-1}" != "1" ]; then
   echo "[init-datos] Postgres externo (ECOARR_PG_INTERNO=0), no se inicializa"
   exit 0

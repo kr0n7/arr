@@ -8,6 +8,11 @@ services:
       - "8080:8080"
     environment:
       TZ: Europe/Madrid
+      # Usuario de la app: el de DSM con acceso a /volume1/plex, y el grupo de sc-transmission
+      # para poder hacer hardlinks de sus ficheros (664; protected_hardlinks pide escritura)
+      PUID: "1026"
+      PGID: "100"
+      PGIDS_EXTRA: "177169"
       # IPs de proxies inversos de confianza para X-Forwarded-For (por defecto solo 127.0.0.1)
       # ECOARR_PROXIES_CONFIANZA: "127.0.0.1"
       # Solo la primera vez, si no quieres usar la pantalla de configuración inicial:

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Float, ForeignKey, String, func
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ecoarr.db import Base, ConId, ahora_col
@@ -30,5 +30,8 @@ class Descarga(ConId, Base):
     ratio: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     segundos_seed: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     etiqueta: Mapped[str | None] = mapped_column(String(64))
+    # False: el torrent ya estaba en Transmission (duplicado o adoptado del stack anterior).
+    # Eco ARR nunca lo quita ni borra sus datos.
+    propia: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     creado: Mapped[datetime] = ahora_col()
     actualizado: Mapped[datetime] = ahora_col(onupdate=func.now())
