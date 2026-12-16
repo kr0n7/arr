@@ -1,0 +1,14 @@
+{"data": [
+ {"type": "torrent", "id": "1", "attributes": {
+   "name": "El Inspector T01 1080p WEB-DL Castellano", "category_id": 2, "num_file": 8,
+   "files": [{"name": "a.mkv"}], "size": 12884901888, "seeders": 12, "leechers": 1,
+   "times_completed": 40, "created_at": "2026-12-10T18:00:00.000000Z",
+   "details_link": "https://hd-olimpo.club/torrents/1", "download_link": "https://hd-olimpo.club/torrent/download/1.abc",
+   "tmdb_id": 1234, "imdb_id": 98765, "tvdb_id": 0, "freeleech": "50%", "double_upload": false, "featured": false}},
+ {"type": "torrent", "id": "2", "attributes": {
+   "name": "Pelicula 2020", "category_id": 1, "num_file": 1,
+   "files": [{"name": "Pelicula.2020.1080p.BluRay.x264.Castellano.mkv"}], "size": 8000000000, "seeders": 3, "leechers": 0,
+   "times_completed": 5, "created_at": "2026-12-11T10:00:00.000000Z",
+   "details_link": "https://hd-olimpo.club/torrents/2", "download_link": "https://hd-olimpo.club/torrent/download/2.abc",
+   "tmdb_id": 555, "imdb_id": 0, "tvdb_id": 0, "freeleech": "0%", "double_upload": false, "featured": true}}
+]}

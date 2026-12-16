@@ -1,0 +1,150 @@
+"""Integración con Postgres: peticiones.procesar y descargas.seguimiento sin red."""
+import json
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from ecoarr import db, secretos
+from ecoarr.indexadores import servicio
+from ecoarr.jobs.cola import Contexto
+from ecoarr.models import Ajuste, Alias, Descarga, Fichero, Indexador, Llamada, Obra, Peticion, Presupuesto, Release
+from ecoarr.models.sistema import Trabajo
+
+UA = "Prowlarr/2.0.0.0 (alpine 3.22.0)"
+
+
+def _ctx(tipo):
+    return Contexto(trabajo_id=1, tipo=tipo, intento=1, _fabrica=db.fabrica())
+
+
+class Red:
+    """HD-Olimpo + Transmission simulados."""
+
+    def __init__(self, nombre_release, carpeta="/volume1/plex/downloads"):
+        self.nombre = nombre_release
+        self.carpeta = carpeta
+        self.peticiones: list[httpx.Request] = []
+        self.terminado = False
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        self.peticiones.append(req)
+        if req.url.host == "hd-olimpo.club":
+            if req.url.path.startswith("/api/torrents/filter"):
+                return httpx.Response(200, json={"data": [{"attributes": {
+                    "name": self.nombre, "num_file": 2, "files": [], "size": 8 * 1024**3, "seeders": 9,
+                    "leechers": 0, "times_completed": 3, "created_at": "2026-12-01T00:00:00Z",
+                    "download_link": "https://hd-olimpo.club/torrent/download/7.k", "details_link": "https://hd-olimpo.club/torrents/7",
+                    "category_id": 1, "tmdb_id": 27205, "freeleech": "0%"}}]})
+            return httpx.Response(200, content=b"d8:announce3:urle")
+        if req.headers.get("x-transmission-session-id") != "S":
+            return httpx.Response(409, headers={"X-Transmission-Session-Id": "S"})
+        c = json.loads(req.content)
+        if c["method"] == "torrent-add":
+            return httpx.Response(200, json={"result": "success", "arguments": {
+                "torrent-added": {"hashString": "AA11", "id": 1, "name": self.nombre}}})
+        if c["method"] == "torrent-get":
+            return httpx.Response(200, json={"result": "success", "arguments": {"torrents": [{
+                "id": 1, "hashString": "aa11", "name": self.nombre, "status": 6 if self.terminado else 4,
+                "percentDone": 1.0 if self.terminado else 0.3, "uploadRatio": 0.1, "secondsSeeding": 5,
+                "downloadDir": self.carpeta, "labels": ["ecoarr"], "error": 0, "errorString": "", "files": []}]}})
+        return httpx.Response(200, json={"result": "success", "arguments": {}})
+
+
+@pytest.fixture
+def red(monkeypatch):
+    def montar(nombre, carpeta="/volume1/plex/downloads"):
+        r = Red(nombre, carpeta)
+        monkeypatch.setattr(servicio, "TRANSPORTE", httpx.MockTransport(r))
+        monkeypatch.setattr(secretos, "_cache", {
+            "hdolimpo": {"token": "T"}, "transmission": {"url": "http://nas:9091/transmission/rpc"}})
+        return r
+    return montar
+
+
+async def _datos(s, raiz=None):
+    obra = Obra(tmdb_id=27205, tipo="pelicula", titulo="Origen", titulo_original="Inception", anio=2010, raiz=raiz)
+    obra.alias = [Alias(titulo="Origen", titulo_normalizado="origen", idioma="es", origen="tmdb_titulo"),
+                  Alias(titulo="Inception", titulo_normalizado="inception", idioma="en", origen="tmdb_original")]
+    s.add(obra)
+    idx = Indexador(nombre="HD-Olimpo", tipo="hdolimpo", url_base="https://hd-olimpo.club/", secreto_ref="hdolimpo")
+    idx.presupuestos = [Presupuesto(ventana_segundos=86400, max_consultas=300, max_grabs=10, intervalo_min_segundos=0)]
+    s.add(idx)
+    s.add(Ajuste(clave="indexadores.prowlarr_user_agent", valor=UA))
+    await s.flush()
+    p = Peticion(obra_id=obra.id, estado="aprobada")
+    s.add(p)
+    await s.flush()
+    ids = (obra.id, idx.id, p.id)
+    await s.commit()
+    return ids
+
+
+async def test_procesar_peticion_de_punta_a_punta(sesion, red):
+    from ecoarr.indexadores.trabajos import procesar
+
+    r = red("Origen (2010) 1080p BluRay x264 Castellano AC3")
+    obra_id, idx_id, p_id = await _datos(sesion)
+    res = await procesar(_ctx("peticiones.procesar"), {"peticion_id": p_id})
+    assert res["enviadas"] == 1, res
+
+    busq = r.peticiones[0]
+    assert busq.url.params["tmdbId"] == "27205" and busq.url.params["categories[]"] == "1"
+    assert busq.headers["user-agent"] == UA and busq.headers["authorization"] == "Bearer T"
+
+    sesion.expire_all()
+    d = (await sesion.execute(select(Descarga))).scalar_one()
+    assert (d.hash, d.estado, d.etiqueta, d.indexador_id) == ("aa11", "encolada", "ecoarr", idx_id)
+    rel = (await sesion.execute(select(Release))).scalar_one()
+    assert rel.rechazo is None and rel.parseo["resolucion"] == 1080 and rel.parseo["_seed_minimo"] == 345600
+    llamadas = (await sesion.execute(select(Llamada.tipo, Llamada.resultado).order_by(Llamada.id))).all()
+    assert llamadas == [("consulta", "ok"), ("grab", "ok")]
+    assert (await sesion.get(Peticion, p_id)).estado == "descargando"
+
+    # segunda vez: ya hay descarga activa, ni una consulta más
+    n = len(r.peticiones)
+    await procesar(_ctx("peticiones.procesar"), {"peticion_id": p_id})
+    assert len(r.peticiones) == n
+
+
+async def test_release_que_no_es_la_obra_no_se_descarga(sesion, red):
+    from ecoarr.indexadores.trabajos import procesar
+
+    red("Otra Pelicula Distinta (2010) 1080p BluRay Castellano")
+    obra_id, idx_id, p_id = await _datos(sesion)
+    res = await procesar(_ctx("peticiones.procesar"), {"peticion_id": p_id})
+    assert res["enviadas"] == 0 and res["sin_resultado"] == ["pelicula"]
+    sesion.expire_all()
+    rel = (await sesion.execute(select(Release))).scalar_one()
+    assert rel.rechazo.startswith("no coincide")
+    assert (await sesion.get(Peticion, p_id)).estado == "buscando"
+
+
+async def test_seguimiento_importa_con_hardlink(sesion, red, tmp_path):
+    from ecoarr.descargas.trabajos import seguimiento
+    from ecoarr.indexadores.trabajos import procesar
+
+    nombre = "Origen (2010) 1080p BluRay x264 Castellano AC3"
+    descargas = tmp_path / "downloads"
+    video = descargas / nombre / "origen.mkv"
+    video.parent.mkdir(parents=True)
+    with open(video, "wb") as f:
+        f.truncate(60 * 1024**2)
+    r = red(nombre, carpeta=str(descargas))
+    obra_id, idx_id, p_id = await _datos(sesion, raiz=str(tmp_path / "Peliculas"))
+    await procesar(_ctx("peticiones.procesar"), {"peticion_id": p_id})
+
+    await seguimiento(_ctx("descargas.seguimiento"), {})
+    sesion.expire_all()
+    d = (await sesion.execute(select(Descarga))).scalar_one()
+    assert d.estado == "descargando" and d.progreso == pytest.approx(0.3)
+
+    r.terminado = True
+    res = await seguimiento(_ctx("descargas.seguimiento"), {})
+    assert res["importadas"] == 1
+    sesion.expire_all()
+    f = (await sesion.execute(select(Fichero))).scalar_one()
+    assert f.ruta == str(tmp_path / "Peliculas/Origen (2010) {tmdb-27205}/Origen (2010) [Bluray-1080p].mkv")
+    assert f.inodo == video.stat().st_ino
+    assert (await sesion.get(Peticion, p_id)).estado == "disponible"
+    assert (await sesion.execute(select(Trabajo.tipo))).scalars().all() == ["subtitulos.buscar"]
