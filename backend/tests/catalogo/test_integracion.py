@@ -103,3 +103,18 @@ async def test_requiere_sesion(cliente, tmdb_falso):
 async def test_404_tmdb(admin, tmdb_falso):
     r = await admin.get("/api/v1/catalogo/pelicula/999")
     assert r.status_code == 404 and r.json()["codigo"] == "no_encontrado"
+
+
+async def test_sin_token_tmdb_503_y_tmdb_caido_502(admin, monkeypatch):
+    dependencias.cliente_tmdb.cache_clear()
+    r = await admin.get("/api/v1/catalogo/novedades")
+    assert r.status_code == 503 and r.json()["codigo"] == "secreto_faltante"
+
+    def caido(_req):
+        raise httpx.ConnectError("sin red")
+
+    cliente = ClienteTMDB("tok", cliente=httpx.AsyncClient(base_url=URL_BASE, transport=httpx.MockTransport(caido)),
+                          por_segundo=1000, reintentos=0)
+    monkeypatch.setattr(api_catalogo, "cliente_tmdb", lambda: cliente)
+    r = await admin.get("/api/v1/catalogo/buscar", params={"q": "algo"})
+    assert r.status_code == 502 and r.json()["codigo"] == "servicio_externo"

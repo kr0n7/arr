@@ -8,6 +8,14 @@ from ecoarr.config import ajustes
 _cache: dict[str, Any] | None = None
 
 
+class SecretoFaltante(KeyError):
+    """Falta una clave en el TOML de secretos (la API responde 503)."""
+
+    def __init__(self, clave: str):
+        super().__init__(f"secreto no definido: {clave}")
+        self.clave = clave
+
+
 def cargar(recargar: bool = False) -> dict[str, Any]:
     global _cache
     if _cache is None or recargar:
@@ -21,7 +29,7 @@ def secreto(clave: str) -> Any:
     valor: Any = cargar()
     for parte in clave.split("."):
         if not isinstance(valor, dict) or parte not in valor:
-            raise KeyError(f"secreto no definido: {clave}")
+            raise SecretoFaltante(clave)
         valor = valor[parte]
     return valor
 
