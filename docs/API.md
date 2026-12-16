@@ -133,7 +133,7 @@ Una sola base `ecoarr`. Tablas en `backend/ecoarr/models/`. Migraciones Alembic 
   `rss` y `login` cuentan como consulta.
 
 **descargas**
-- `descarga`: id, hash (único), obra_id, episodio_id, indexador_id, release_id, nombre, estado (`encolada`|`descargando`|`sembrando`|`importada`|`fallida`|`eliminada`), carpeta, progreso (0-1), tamano (bytes), velocidad_bps, eta_segundos, ratio, segundos_seed, etiqueta, creado, actualizado.
+- `descarga`: id, hash (único), obra_id, episodio_id, indexador_id, release_id, nombre, estado (`encolada`|`descargando`|`sembrando`|`importada`|`fallida`|`eliminada`), carpeta, progreso (0-1), tamano (bytes), velocidad_bps, eta_segundos, ratio, segundos_seed, etiqueta, propia (false = torrent que ya existía, duplicado o adoptado: nunca se quita ni se borran sus datos), creado, actualizado.
 
 **biblioteca**
 - `fichero`: id, obra_id, episodio_id, descarga_id, ruta (única), tamano, calidad, duracion_seg, audio (jsonb, idiomas), subs (jsonb, idiomas internos), dispositivo (st_dev), inodo (st_ino), creado, actualizado.

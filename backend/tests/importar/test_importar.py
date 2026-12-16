@@ -320,3 +320,29 @@ def test_cli_exige_una_fuente():
 
     with pytest.raises(SystemExit):
         argumentos([])
+
+
+def _grande(ruta):
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with open(ruta, "wb") as fh:
+        fh.truncate(60 * 1024**2)
+
+
+async def test_escanear_peliculas_en_subcarpetas(tmp_path, cat):
+    pelis = tmp_path / "Peliculas"
+    _grande(pelis / "Disney" / "The Lord of the Rings The Fellowship of the Ring (2001)" / "esdla.1080p.BluRay.mkv")
+    _grande(pelis / "Disney" / "Desconocida (1990)" / "a.mkv")
+    _grande(pelis / "Recopilaciones" / "Sin anio" / "b.mkv")
+    op = Opciones(escanear_peliculas=[str(pelis)])
+    async with db.fabrica()() as s:
+        inf = await Importador(s, cat, op).ejecutar()
+    assert inf.disco == {"vistos": 3, "reconocidos": 1, "no_reconocidos": 2}
+    async with db.fabrica()() as s:
+        obra = (await s.execute(select(Obra))).scalar_one()
+        assert obra.tmdb_id == 120 and obra.raiz == str(pelis / "Disney") and obra.vigilada is False
+        f = (await s.execute(select(Fichero))).scalar_one()
+        assert f.ruta.endswith("esdla.1080p.BluRay.mkv") and f.calidad == "Bluray-1080p"
+    assert "VÍDEOS EN DISCO SIN PELÍCULA TMDB (2)" in resumen(inf)
+    async with db.fabrica()() as s:  # idempotente
+        inf2 = await Importador(s, cat, op).ejecutar()
+    assert inf2.disco["reconocidos"] == 0 and await _contar(Fichero) == 1

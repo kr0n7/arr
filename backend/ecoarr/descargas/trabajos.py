@@ -14,9 +14,11 @@ from ecoarr.models import Descarga, Episodio, Indexador, Fichero, Obra, Peticion
 from ecoarr.secretos import secreto
 
 from . import plex
-from .importacion import DestinoObra, ErrorImportacion, MapeoRutas, carpeta_existente, ficheros_video, importar
+from .importacion import (
+    DestinoObra, ErrorImportacion, MapeoRutas, carpeta_existente, dentro_de, ficheros_video, importar,
+)
 from .seed import ReglaSeed
-from .seguimiento import ACTIVOS, siguiente_paso
+from .seguimiento import ACTIVOS, Paso, siguiente_paso
 from .transmission import ErrorTransmission
 
 log = logging.getLogger(__name__)
@@ -47,6 +49,7 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
             regla = ReglaSeed(**(await ajustes_app.leer(s, "seed.regla")))
             quitar = bool(await ajustes_app.leer(s, "descargas.quitar_tras_seed"))
             mapeo = MapeoRutas(**(await ajustes_app.leer(s, "descargas.mapeo_rutas")))
+            carpeta_descargas = await ajustes_app.leer(s, "descargas.carpeta")
             cambios = {"importadas": 0, "quitadas": 0, "fallidas": 0}
             for d in activas:
                 t = torrents.get(d.hash.lower())
@@ -58,23 +61,28 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
                     ratio = (idx.ajustes or {}).get("seed_ratio") if idx else None
                     if ratio is not None:  # en Prowlarr: seedRatio del indexador (HD-Olimpo = 2)
                         regla_d = ReglaSeed(float(ratio), regla.segundos_minimos, regla.basta_una)
-                paso = siguiente_paso(d.estado, t, regla_d, seed_min, quitar)
+                paso = siguiente_paso(d.estado, t, regla_d, seed_min, quitar, propia=d.propia)
                 if t:
                     d.progreso, d.ratio, d.segundos_seed = t.progreso, t.ratio, t.segundos_seed
                     d.carpeta = t.carpeta
                 if paso.accion == "importar":
                     try:
-                        await _importar(s, d, t, release, mapeo)
+                        if not d.propia and not dentro_de(t.carpeta, carpeta_descargas):
+                            await _registrar_en_sitio(s, d, t, mapeo)  # ya está en la biblioteca: no se enlaza
+                        else:
+                            await _importar(s, d, t, release, mapeo)
                         d.estado = "importada"
                         cambios["importadas"] += 1
                     except (ErrorImportacion, OSError) as e:
                         d.estado = "sembrando"
                         eventos.registrar(s, "importacion_manual", f"{d.nombre}: {e}", nivel="aviso", obra_id=d.obra_id)
                     continue
+                if paso.accion == "quitar" and not d.propia:  # defensa: lo ajeno no se toca nunca
+                    paso = Paso("importada", progreso=1.0)
                 if paso.accion == "quitar":
-                    # Solo se borran los datos si todos los vídeos tienen hardlink en la biblioteca;
-                    # si quedó algo sin importar (multiepisodio, extras), se quita el torrent y se dejan.
-                    borrar = await _todo_importado(s, d, t, mapeo)
+                    # Solo se borran los datos si están dentro de la carpeta de descargas y todos los
+                    # vídeos tienen hardlink en la biblioteca; si no, se quita el torrent y se dejan.
+                    borrar = dentro_de(t.carpeta, carpeta_descargas) and await _todo_importado(s, d, t, mapeo)
                     await tr.quitar(d.hash, borrar_datos=borrar)
                     if not borrar:
                         eventos.registrar(s, "seed_cumplido_con_restos",
@@ -92,6 +100,21 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
             raise ErrorDefinitivo(f"Transmission: {e}") from e
         finally:
             await tr.cerrar()
+
+
+async def _registrar_en_sitio(s, d: Descarga, t, mapeo: MapeoRutas) -> None:
+    """Torrent ajeno fuera de downloads (p. ej. sembrando desde la biblioteca): sus vídeos
+    se registran como ficheros de la obra donde están, sin hardlinks ni movimientos."""
+    if not d.obra_id:
+        raise ErrorImportacion("descarga sin obra")
+    for v in ficheros_video(mapeo.a_local(t.carpeta) / t.nombre):
+        if (await s.execute(select(Fichero.id).where(Fichero.ruta == str(v)))).scalar_one_or_none():
+            continue
+        st = v.stat()
+        s.add(Fichero(obra_id=d.obra_id, episodio_id=d.episodio_id, descarga_id=d.id, ruta=str(v),
+                      tamano=st.st_size, dispositivo=st.st_dev, inodo=st.st_ino))
+    eventos.registrar(s, "descarga_ajena", f"{d.nombre}: ya estaba en Transmission fuera de downloads; "
+                      "registrada en su sitio", obra_id=d.obra_id)
 
 
 async def _todo_importado(s, d: Descarga, t, mapeo: MapeoRutas) -> bool:

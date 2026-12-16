@@ -206,15 +206,19 @@ async def grab(s: AsyncSession, buscador: Buscador, r: Resultado, obra: Obra,
     existente = (await s.execute(select(Descarga).where(Descarga.hash == h))).scalar_one_or_none()
     if existente:
         return existente
+    # torrent-duplicate: ya estaba en Transmission (de Javi o del stack anterior). Se sigue para
+    # saber cuándo está, pero es ajeno: nunca se quita ni se borran sus datos.
     fila = Descarga(
         hash=h, obra_id=obra.id, episodio_id=episodio_id, indexador_id=r.indexador.id,
         release_id=release_fila.id if release_fila else None, nombre=r.release.titulo,
-        estado="encolada", carpeta=carpeta, tamano=r.release.tamano, etiqueta=ETIQUETA,
+        estado="encolada", carpeta=None if _dup else carpeta, tamano=r.release.tamano,
+        etiqueta=None if _dup else ETIQUETA, propia=not _dup,
     )
     s.add(fila)
     await s.flush()
-    eventos.registrar(s, "descarga_enviada", f"Enviado a Transmission: {r.release.titulo}", obra_id=obra.id,
-                      indexador=r.indexador.nombre, hash=h)
+    eventos.registrar(s, "descarga_ajena" if _dup else "descarga_enviada",
+                      f"{'Ya estaba en Transmission (no se quitará)' if _dup else 'Enviado a Transmission'}: "
+                      f"{r.release.titulo}", obra_id=obra.id, indexador=r.indexador.nombre, hash=h)
     return fila
 
 

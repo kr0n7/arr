@@ -128,6 +128,7 @@ Tres sitios, cada uno para una cosa:
 | `ECOARR_ADMIN_USUARIO` / `ECOARR_ADMIN_PASSWORD` | — | Crea el primer admin si no hay usuarios |
 | `ECOARR_SESION_DIAS` | `30` | Caducidad de la sesión sin uso |
 | `ECOARR_LOGIN_MAX_FALLOS` / `ECOARR_LOGIN_VENTANA_MIN` | `5` / `15` | Límite de intentos de login por usuario+IP (y 4× ese número por usuario desde cualquier IP) |
+| `PUID` / `PGID` / `PGIDS_EXTRA` | `1000` / `1000` / — | Usuario y grupos de la app (NAS: `1026` / `100` / `177169`) |
 | `ECOARR_TRANSMISSION_URL` | `http://192.168.1.100:9091/transmission/rpc` | Transmission del NAS (paquete DSM). `[transmission] url` en secretos manda |
 | `ECOARR_TRANSMISSION_USUARIO` | `javucio` | Usuario de Transmission; la contraseña solo en `[transmission] password` |
 | `ECOARR_PROXIES_CONFIANZA` | `127.0.0.1` | IPs de proxies inversos cuyo `X-Forwarded-For` se acepta (p. ej. la del proxy de DSM) |
@@ -284,7 +285,7 @@ Normas:
 
 ## Estado y pendientes
 
-Hecho y con tests (169 en verde): núcleo, catálogo con mapa de temporadas, indexadores y gobernador, decisión, descargas, importación y subtítulos, contenedor único y CI. La GUI está en su propio PR.
+Hecho y con tests (172 en verde): núcleo, catálogo con mapa de temporadas, indexadores y gobernador, decisión, descargas, importación y subtítulos, contenedor único y CI. La GUI está en su propio PR.
 
 Pendiente antes de sustituir al ecosistema actual (detalle en [docs/PLAN.md](docs/PLAN.md) y [docs/INDEXADORES.md](docs/INDEXADORES.md#pendiente-antes-de-la-primera-consulta-real)):
 

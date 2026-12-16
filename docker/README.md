@@ -11,7 +11,7 @@ Orden de arranque: `init-datos` → `postgres` → `migrar` → `app` y `worker`
 | `init-datos` | oneshot | Prepara `/data` y `/run/postgresql`. Si no existe, inicializa el clúster en `/data/postgres` (UTF-8, `peer` local, sin TCP, memoria contenida: `shared_buffers=64MB`, `max_connections=30`) |
 | `postgres` | longrun | PostgreSQL 17 como usuario `postgres`, solo socket unix `/run/postgresql` |
 | `migrar` | oneshot | Espera a Postgres, crea rol y base `ecoarr` si faltan y aplica `alembic upgrade head` |
-| `app` | longrun | `uvicorn ecoarr.main:app` en `0.0.0.0:${ECOARR_PUERTO:-8080}` como usuario `ecoarr` (uid 1000) |
+| `app` | longrun | `uvicorn ecoarr.main:app` en `0.0.0.0:${ECOARR_PUERTO:-8080}` como usuario `ecoarr` (uid 1000, o `PUID`/`PGID`) |
 | `worker` | longrun | `python -m ecoarr.worker`: cola de trabajos y tareas periódicas |
 
 `user/contents.d/` declara qué servicios entran en el arranque. Los scripts de los oneshot están en `scripts/`.
@@ -19,6 +19,10 @@ Orden de arranque: `init-datos` → `postgres` → `migrar` → `app` y `worker`
 Con `ECOARR_PG_INTERNO=0` no se inicializa ni arranca el Postgres interno (`postgres` queda en `sleep infinity`) y `migrar` solo aplica las migraciones contra `ECOARR_BD_URL`.
 
 Si un servicio de la etapa 2 falla, el contenedor se detiene (`S6_BEHAVIOUR_IF_STAGE2_FAILS=2`) para que Docker lo reinicie.
+
+## Usuario (`PUID`, `PGID`, `PGIDS_EXTRA`)
+
+`init-datos` ajusta el usuario `ecoarr` antes de arrancar nada: `PUID` (uid), `PGID` (grupo principal; si ya existe un grupo con ese gid, se usa) y `PGIDS_EXTRA` (gids adicionales separados por comas). En el NAS: `PUID=1026`, `PGID=100` (ACL de DSM sobre `/volume1/plex`) y `PGIDS_EXTRA=177169` (sc-transmission: sus ficheros son 664 y `protected_hardlinks` exige permiso de escritura para enlazarlos). Lo usan la API, el worker, las migraciones y el importador (`s6-setuidgid ecoarr`).
 
 ## Imagen
 

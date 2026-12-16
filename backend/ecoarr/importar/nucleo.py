@@ -27,9 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ecoarr import ajustes_app, eventos
 from ecoarr.auth import seguridad as seg
+from ecoarr.catalogo.normalizar import normalizar, similitud
+from ecoarr.catalogo.parser import parsear_release
 from ecoarr.catalogo.servicio import Catalogo
 from ecoarr.catalogo.tmdb import ErrorTMDB
 from ecoarr.catalogo.trabajos import sincronizar_obra
+from ecoarr.descargas.importacion import dentro_de, ficheros_video
+from ecoarr.descargas.trabajos import calidad_de
 from ecoarr.indexadores.gobernador import PRESUPUESTO_DEFECTO
 from ecoarr.models import (
     Descarga, Episodio, Fichero, Indexador, Obra, Peticion, PeticionTemporada, Presupuesto, Temporada, Usuario,
@@ -69,12 +73,17 @@ class Opciones:
     credenciales_salida: Path | None = None
     mapa_usuarios: dict[str, str] = field(default_factory=dict)
     dias_grabs: int = 30
+    # Raíces de películas que se recorren en disco (subcarpetas incluidas, p. ej. Peliculas/Disney)
+    # para registrar las que Radarr no conoce. Vacío = no se escanea.
+    escanear_peliculas: list[str] = field(default_factory=list)
 
 
 @dataclass
 class Informe:
     simulado: bool = False
     peliculas: dict = field(default_factory=lambda: {"leidas": 0, "nuevas": 0, "existentes": 0})
+    disco: dict = field(default_factory=lambda: {"vistos": 0, "reconocidos": 0, "no_reconocidos": 0})
+    no_reconocidos: list[str] = field(default_factory=list)  # vídeos en disco sin película TMDB clara
     series: dict = field(default_factory=lambda: {"leidas": 0, "nuevas": 0, "existentes": 0, "fusionadas": 0})
     ficheros: dict = field(default_factory=lambda: {
         "nuevos": 0, "existentes": 0, "ausentes_en_disco": 0, "episodio_casado": 0, "episodio_sin_casar": 0,
@@ -124,6 +133,8 @@ class Importador:
             await self.peliculas(f.leer_radarr(op.radarr))
         if op.sonarr:
             await self.series(f.leer_sonarr(op.sonarr))
+        for raiz in op.escanear_peliculas:
+            await self.escanear(raiz)
         desde = datetime.now(timezone.utc) - timedelta(days=op.dias_grabs)
         if op.radarr and op.dias_grabs > 0:
             await self.adoptar(f.leer_grabs(op.radarr, "radarr", desde))
@@ -160,10 +171,11 @@ class Importador:
         return fila, nueva
 
     def _raiz(self, fila: Obra, ruta_obra: str) -> None:
+        # Carpeta padre de la obra: Peliculas, o una subcarpeta como Peliculas/Disney.
         raiz = str(PurePosixPath(mapear(ruta_obra, self.op.rutas)).parent)
         if fila.raiz is None:
             fila.raiz = raiz
-        if raiz not in RAICES_CONOCIDAS:
+        if not any(dentro_de(raiz, r) for r in RAICES_CONOCIDAS):
             self.inf.avisos.append(f"{fila.titulo}: raíz no esperada {raiz}")
 
     def _no_casada(self, origen: str, titulo: str, ruta: str, motivo: str, **extra) -> None:
@@ -189,6 +201,64 @@ class Importador:
                 continue
             self.inf.peliculas["nuevas" if nueva else "existentes"] += 1
             self._obra_peli[p.id] = fila.id
+
+    # ---------------- películas en disco ----------------
+    async def escanear(self, raiz: str) -> None:
+        """Vídeos bajo `raiz` (a cualquier profundidad) que no están registrados. TMDB por
+        {tmdb-N} en la carpeta o el nombre; si no, búsqueda por título+año con coincidencia
+        exacta de año y título ≥ 0,9. Sin año o sin coincidencia clara: al informe, no se adivina."""
+        base = Path(raiz)
+        if not base.is_dir():
+            self.inf.avisos.append(f"No existe la raíz a escanear {raiz}")
+            return
+        conocidas = set((await self.s.execute(select(Fichero.ruta))).scalars())
+        for video in ficheros_video(base):
+            ruta = str(video)
+            if ruta in conocidas:
+                continue
+            self.inf.disco["vistos"] += 1
+            carpeta = video.parent
+            nombre = carpeta.name if carpeta != base else video.stem
+            tmdb = tmdb_de_carpeta(str(carpeta)) or tmdb_de_carpeta(video.stem) or await self._buscar_peli(nombre)
+            if not tmdb:
+                self.inf.disco["no_reconocidos"] += 1
+                self.inf.no_reconocidos.append(ruta)
+                continue
+            try:
+                async with self.s.begin_nested():
+                    fila, nueva = await self._obra("pelicula", tmdb, vigilada=False)
+                    if fila.raiz is None:
+                        fila.raiz = str(carpeta.parent if carpeta != base else base)
+                    st = video.stat()
+                    info = parsear_release(video.name)
+                    self.s.add(Fichero(obra_id=fila.id, ruta=ruta, tamano=st.st_size, dispositivo=st.st_dev,
+                                       inodo=st.st_ino, calidad=calidad_de(info.model_dump()) or None))
+                    await self.s.flush()
+            except (ErrorTMDB, httpx.HTTPError) as e:
+                self.inf.disco["no_reconocidos"] += 1
+                self.inf.no_reconocidos.append(f"{ruta} ({e})")
+                continue
+            conocidas.add(ruta)
+            self.inf.disco["reconocidos"] += 1
+            self.inf.ficheros["nuevos"] += 1
+            self.inf.peliculas["nuevas" if nueva else "existentes"] += 1
+
+    async def _buscar_peli(self, nombre: str) -> int | None:
+        info = parsear_release(nombre)
+        if not info.titulo or not info.anio:
+            return None
+        try:
+            datos = await self.cat.tmdb.buscar("movie", info.titulo, info.anio)
+        except ErrorTMDB:
+            return None
+        objetivo = normalizar(info.titulo)
+        for r in (datos.get("results") or [])[:5]:
+            if (r.get("release_date") or "")[:4] != str(info.anio):
+                continue
+            titulos = [r.get("title") or "", r.get("original_title") or ""]
+            if max(similitud(objetivo, normalizar(t)) for t in titulos) >= 0.9:
+                return int(r["id"])
+        return None
 
     async def _tmdb_serie(self, sr: f.SerieArr) -> tuple[int | None, str]:
         carpeta = tmdb_de_carpeta(sr.ruta)
@@ -328,7 +398,8 @@ class Importador:
                 continue
             cat = categorias.get(tipo) or {}
             self.s.add(Descarga(hash=g.hash, obra_id=obra_id, episodio_id=ep_id, nombre=g.titulo[:1000],
-                                estado="descargando", carpeta=cat.get("carpeta"), etiqueta=cat.get("etiqueta")))
+                                estado="descargando", carpeta=cat.get("carpeta"), etiqueta=cat.get("etiqueta"),
+                                propia=False))
             await self.s.flush()
             self.inf.descargas_adoptadas.append({"hash": g.hash, "nombre": g.titulo})
 
@@ -515,13 +586,20 @@ def resumen(inf: Informe) -> str:
     q = inf.peticiones
     l.append(f"Peticiones: {q['leidas']} leídas, {q['nuevas']} nuevas, {q['existentes']} ya estaban, "
              f"{q['sin_obra']} sin obra")
-    l.append(f"Descargas en curso adoptadas: {len(inf.descargas_adoptadas)}")
+    l.append(f"Descargas en curso adoptadas (ajenas, nunca se quitan): {len(inf.descargas_adoptadas)}")
+    d = inf.disco
+    if d["vistos"]:
+        l.append(f"Películas en disco fuera de Radarr: {d['vistos']} vistas, {d['reconocidos']} reconocidas, "
+                 f"{d['no_reconocidos']} sin reconocer")
     if inf.no_casadas:
         l.append(f"\nNO CASADAS ({len(inf.no_casadas)}):")
         l += [f"  [{n['origen']}] {n['titulo']} — {n['motivo']} ({n['ruta']})" for n in inf.no_casadas]
     if inf.episodios_sin_casar:
         l.append(f"\nFICHEROS SIN EPISODIO TMDB ({len(inf.episodios_sin_casar)}):")
         l += [f"  {e['serie']} {','.join(e['sonarr'])}: {e['ruta']}" for e in inf.episodios_sin_casar]
+    if inf.no_reconocidos:
+        l.append(f"\nVÍDEOS EN DISCO SIN PELÍCULA TMDB ({len(inf.no_reconocidos)}):")
+        l += [f"  {r}" for r in inf.no_reconocidos]
     if inf.ausentes:
         l.append(f"\nNO ESTÁN EN DISCO ({len(inf.ausentes)}), primeros 20:")
         l += [f"  {r}" for r in inf.ausentes[:20]]

@@ -56,6 +56,12 @@ class DestinoObra:
     carpeta: str | None = None
 
 
+def dentro_de(ruta: str, base: str) -> bool:
+    """True si `ruta` es `base` o está debajo (sin trucos con «..»)."""
+    r, b = PurePosixPath(os.path.normpath(ruta)), PurePosixPath(os.path.normpath(base))
+    return r == b or b in r.parents
+
+
 def carpeta_existente(raiz: str, rutas: list[str]) -> str | None:
     """Primera carpeta bajo `raiz` de los ficheros que ya tiene la obra (la más repetida)."""
     cuenta: dict[str, int] = {}

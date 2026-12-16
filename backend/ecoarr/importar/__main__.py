@@ -50,10 +50,14 @@ def argumentos(argv: list[str] | None = None) -> argparse.Namespace:
                    help="renombra un usuario de Seerr (p. ej. javucio=javi para unirlo al admin existente)")
     p.add_argument("--dias-grabs", type=int, default=30,
                    help="adopta grabs sin importar de los últimos N días (0 = ninguno)")
+    p.add_argument("--escanear-peliculas", action="append", metavar="RAIZ", nargs="?",
+                   const="/volume1/plex/Peliculas",
+                   help="recorre RAIZ en disco (con subcarpetas, p. ej. Disney) y registra las películas que "
+                        "Radarr no conoce. Repetible; sin valor = /volume1/plex/Peliculas")
     p.add_argument("--informe", type=Path, help="guarda el informe completo en JSON")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
-    if not any((a.sonarr, a.radarr, a.prowlarr, a.seerr)):
+    if not any((a.sonarr, a.radarr, a.prowlarr, a.seerr, a.escanear_peliculas)):
         p.error("indica al menos una fuente")
     return a
 
@@ -64,6 +68,7 @@ async def principal(a: argparse.Namespace) -> int:
         rutas=a.ruta or [("/data", "/volume1/plex")], comprobar_disco=not a.sin_comprobar_disco,
         secretos_salida=a.secretos_salida, credenciales_salida=a.credenciales,
         mapa_usuarios=dict(a.usuario or []), dias_grabs=a.dias_grabs,
+        escanear_peliculas=a.escanear_peliculas or [],
     )
     try:
         tmdb = dependencias.cliente_tmdb()

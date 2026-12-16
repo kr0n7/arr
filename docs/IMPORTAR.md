@@ -14,15 +14,15 @@ Montar las BBDD del stack actual en solo lectura, p. ej. en el compose de Eco AR
 Ensayo (no guarda nada; consulta TMDB):
 
 ```bash
-docker exec ecoarr python -m ecoarr.importar \
+docker exec ecoarr s6-setuidgid ecoarr python -m ecoarr.importar \
   --sonarr /importar/sonarr/sonarr.db --radarr /importar/radarr/radarr.db \
   --prowlarr /importar/prowlarr/prowlarr.db --seerr /importar/seerr/db/db.sqlite3 \
-  --usuario javucio=javi --simular --informe /data/importacion/ensayo.json
+  --escanear-peliculas --usuario javucio=javi --simular --informe /data/importacion/ensayo.json
 ```
 
 Si el ensayo cuadra, la misma orden sin `--simular`. Se puede repetir: no duplica nada.
 
-Requisitos: la base ya migrada (el contenedor lo hace al arrancar) y `[tmdb] token` en secretos. Mejor con Sonarr/Radarr/Prowlarr/Seerr **parados**: las BBDD van en modo WAL y en un volumen de solo lectura se abren con `immutable=1`, que no ve lo que aún esté en el `-wal`.
+Como `ecoarr` (no root): Postgres autentica por usuario del sistema (peer). Requisitos: la base ya migrada (el contenedor lo hace al arrancar) y `[tmdb] token` en secretos. Mejor con Sonarr/Radarr/Prowlarr/Seerr **parados**: las BBDD van en modo WAL y en un volumen de solo lectura se abren con `immutable=1`, que no ve lo que aún esté en el `-wal`.
 
 | Opción | Defecto | Qué hace |
 |---|---|---|
@@ -34,13 +34,15 @@ Requisitos: la base ya migrada (el contenedor lo hace al arrancar) y `[tmdb] tok
 | `--credenciales` | `/data/importacion/usuarios.txt` | Contraseñas iniciales de los usuarios creados desde Seerr (0600) |
 | `--usuario A=B` | — | Renombra un usuario de Seerr; si `B` ya existe en Eco ARR se reutiliza (no cambia su contraseña) |
 | `--dias-grabs N` | `30` | Adopta grabs de los últimos N días sin importar (0 = ninguno) |
+| `--escanear-peliculas [RAIZ]` | — (sin valor: `/volume1/plex/Peliculas`) | Recorre la raíz con subcarpetas (`Peliculas/Disney/…`) y registra las películas que Radarr no conoce. Repetible |
 | `--informe` | — | Informe completo en JSON |
 
 ## Qué importa
 
 - **Radarr** (`Movies` + `MovieMetadata` + `MovieFiles`): una obra por película. TMDB: si la carpeta tiene `{tmdb-N}` manda la carpeta; si no, el `TmdbId` de Radarr. Vigilancia, raíz (carpeta padre: `Peliculas` o `Anime/Peliculas`) y fichero con calidad, idiomas de audio/subs y duración del MediaInfo; tamaño, dispositivo e inodo se leen del disco.
 - **Sonarr** (`Series` + `Episodes` + `EpisodeFiles`): TMDB por carpeta `{tmdb-N}` > `/find` de TMDB con el `tvdb_id` > `TmdbId` de Sonarr > `/find` con IMDb. Temporadas y episodios se rehacen desde TMDB. Cada fichero se casa por temporada+episodio y, si no, por número absoluto (anime con temporadas TVDB distintas). Lo que no casa se importa sin episodio y sale en el informe. Vigilancia de serie, temporadas y episodios.
-- **Historial de Sonarr/Radarr**: grabs sin importar ni fallar de los últimos N días → `descargas.descarga` en `descargando` (sin etiqueta `ecoarr`, así que Eco ARR nunca los quita de Transmission). Si el torrent ya no está, el seguimiento la marca `fallida`.
+- **Películas en disco fuera de Radarr** (`--escanear-peliculas`): cualquier vídeo bajo la raíz, a cualquier profundidad, que no esté ya registrado. TMDB por `{tmdb-N}`/`[tmdbid-N]` en carpeta o nombre; si no, búsqueda en TMDB por título y año del nombre de la carpeta (o del fichero si está suelto en la raíz), aceptando solo año exacto y título con similitud ≥ 0,9. Sin año o sin coincidencia clara va al informe, no se adivina. La raíz de la obra es la carpeta padre (p. ej. `Peliculas/Disney`) y se crea sin vigilar.
+- **Historial de Sonarr/Radarr**: grabs sin importar ni fallar de los últimos N días → `descargas.descarga` en `descargando` con `propia = false`: Eco ARR la sigue pero nunca la quita de Transmission ni borra sus datos. Si el torrent ya no está, el seguimiento la marca `fallida`.
 - **Prowlarr**: indexadores Cardigann `hdolimpo-api` y `puntotorrent` → tipos `hdolimpo` y `puntotorrent`, perfil de huella `automatismo`, prioridad, activo, límites (`queryLimit`/`grabLimit` por día u hora; sin límite → 300/10 al día) y `seedRatio` → `ajustes.seed_ratio`. Las credenciales (`apikey`, `username`, `password`) van a `[hdolimpo] token` y `[puntotorrent] usuario/password` del fichero de secretos, nunca a la base ni a la salida. El resto de indexadores se listan como «no soportado».
 - **Seerr** (`user`, `media`, `media_request`, `season_request`; sin 4K): usuarios (admin si es el id 1 o tiene el permiso ADMIN) con contraseña aleatoria, y peticiones con su estado (pendiente, aprobada, rechazada, fallida, disponible), fecha, quién aprobó y temporadas pedidas. Si la obra no está, se crea desde TMDB.
 
@@ -51,6 +53,10 @@ Cada cosa se busca por su clave antes de crearla: obra (`tmdb_id`+tipo), fichero
 ## Informe
 
 Se imprime siempre (y en JSON con `--informe`): recuentos, **obras no casadas** (sin TMDB o con TMDB caído), **ficheros sin episodio TMDB** (revisar `mapa_temporadas` u `orden_episodios` de esa serie), ficheros que no están en disco, indexadores, claves de secretos escritas (sin valores), usuarios, peticiones, descargas adoptadas y avisos (carpeta y TVDB que no coinciden, raíces inesperadas, orden de Prowlarr distinto al defecto, varias series de Sonarr que caen en la misma obra).
+
+## Torrents ajenos
+
+`descargas.descarga.propia = false` marca un torrent que ya existía: adoptado por el importador o devuelto por Transmission como `torrent-duplicate` al enviarlo (p. ej. una película que Javi ya sembraba desde `Peliculas/Disney`). Nunca se quita de Transmission. Si está fuera de `descargas.carpeta`, sus vídeos se registran donde están, sin hardlinks. Y, para cualquier descarga, solo se borran datos si están dentro de `descargas.carpeta`.
 
 ## Fuera del importador
 

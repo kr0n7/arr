@@ -150,3 +150,17 @@ async def test_transmission_y_categorias_por_defecto(sesion, monkeypatch):
     await t.cerrar()
     assert await motor.categoria_descarga(sesion, "pelicula") == ("/volume1/plex/downloads/radarr", "radarr")
     assert await motor.categoria_descarga(sesion, "serie") == ("/volume1/plex/downloads/sonarr", "sonarr")
+
+
+def test_ajena_nunca_se_quita_y_no_se_borra_fuera_de_downloads():
+    from ecoarr.descargas.importacion import dentro_de
+
+    t = Torrent(id=1, hash="h", nombre="x", estado="sembrando", progreso=1.0, ratio=9.0, segundos_seed=10**8,
+                carpeta="/volume1/plex/downloads/radarr", etiquetas=["ecoarr"], terminado=True)
+    assert siguiente_paso("importada", t, ReglaSeed()).accion == "quitar"
+    assert siguiente_paso("importada", t, ReglaSeed(), propia=False).accion is None
+    assert dentro_de("/volume1/plex/downloads/radarr", "/volume1/plex/downloads")
+    assert dentro_de("/volume1/plex/downloads", "/volume1/plex/downloads/")
+    assert not dentro_de("/volume1/plex/Peliculas/Disney", "/volume1/plex/downloads")
+    assert not dentro_de("/volume1/plex/downloads/../Peliculas", "/volume1/plex/downloads")
+    assert not dentro_de("/volume1/plex/downloads2", "/volume1/plex/downloads")
