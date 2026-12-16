@@ -1,6 +1,6 @@
 import { ApiError, type Api } from '../cliente.ts';
 import type {
-	Descarga, EstadoBiblioteca, EstadoPeticion, Evento, Ficha, Indexador, ItemCatalogo, Paginado, Peticion, Token, Yo
+	ClienteDescarga, Descarga, EstadoBiblioteca, EstadoPeticion, Evento, Ficha, Indexador, ItemCatalogo, Paginado, Peticion, Token, Yo
 } from '../tipos.ts';
 import { normalizar } from '../../texto.ts';
 import { secciones, semillas, type Semilla } from './datos.ts';
@@ -45,7 +45,7 @@ interface Interna {
 const FASES: [number, EstadoPeticion, string][] = [
 	[0, 'aprobada', 'Petición aprobada automáticamente.'],
 	[2, 'buscando', 'Buscando releases (dentro del presupuesto del indexador).'],
-	[6, 'descargando', 'Magnet enviado a Transmission.'],
+	[6, 'descargando', 'Magnet enviado al cliente de descarga.'],
 	[46, 'disponible', 'Importada a la biblioteca.']
 ];
 const peticiones: Interna[] = [];
@@ -125,7 +125,7 @@ function eventosDe(i: Interna): Evento[] {
 	});
 	crear(semilla('pelicula', 1007)!, demo, null, min(25), {
 		estado: 'descargando', progreso: 0.63,
-		eventos: [[min(25), 'Petición aprobada automáticamente.', 'aprobada'], [min(24), 'Buscando releases.', 'buscando'], [min(18), 'Magnet enviado a Transmission.', 'descargando']]
+		eventos: [[min(25), 'Petición aprobada automáticamente.', 'aprobada'], [min(24), 'Buscando releases.', 'buscando'], [min(18), 'Magnet enviado al cliente de descarga.', 'descargando']]
 	});
 	crear(semilla('pelicula', 1008)!, demo, null, min(60 * 72), { estado: 'disponible', eventos: [[min(60 * 72 - 40), 'Importada a la biblioteca.', 'disponible']] });
 	crear(semilla('serie', 2009)!, inv, [1], min(300), { estado: 'fallida', eventos: [[min(290), 'Sin releases que cumplan el perfil de calidad.', 'fallida']] });
@@ -188,6 +188,14 @@ const indexadores: Indexador[] = [
 	{ id: 1, nombre: 'HD-Olimpo', tipo: 'hdolimpo', activo: true, prioridad: 1, url_base: 'https://hd-olimpo.club/', secreto_ref: 'hdolimpo', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 10, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] },
 	{ id: 2, nombre: 'PuntoTorrent', tipo: 'puntotorrent', activo: true, prioridad: 2, url_base: 'https://xbt.puntotorrent.com/', secreto_ref: 'puntotorrent', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 20, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] }
 ];
+
+const clientesDescarga: ClienteDescarga[] = [
+	{ id: 1, nombre: 'Transmission', tipo: 'transmission', url: 'http://torrent.lan:9091/transmission/rpc', secreto_ref: 'transmission', secreto_presente: true, prioridad: 25, activo: true,
+		ajustes: { carpeta: '/downloads', categorias: { pelicula: { carpeta: '/downloads/peliculas', etiqueta: 'peliculas' }, serie: { carpeta: '/downloads/series', etiqueta: 'series' } }, mapeo_rutas: { remota: '/downloads', local: '/media/downloads' } } }
+];
+const ajustesMock: Record<string, unknown> = {
+	'importacion.raices': { pelicula: '/media/peliculas', serie: '/media/series', anime_serie: '/media/anime' }
+};
 
 export const apiMock: Api & { marca: string } = {
 	marca: MARCA_MOCK,
@@ -334,6 +342,47 @@ export const apiMock: Api & { marca: string } = {
 		const i = indexadores.find((x) => x.id === id);
 		if (i) i.presupuestos = p.map((x, k) => ({ ...x, id: id * 10 + k }));
 		return p.map((x, k) => ({ ...x, id: id * 10 + k, usado_consultas: 0, usado_grabs: 0, libre_desde: null }));
+	},
+	async clientes() { actual(); return clientesDescarga.map((c) => ({ ...c })); },
+	async tiposCliente() {
+		return [
+			{ tipo: 'transmission', nombre: 'Transmission (RPC)', url_ejemplo: 'http://localhost:9091/transmission/rpc', claves: ['usuario', 'password'], secreto_ref: 'transmission', secreto_presente: true },
+			{ tipo: 'qbittorrent', nombre: 'qBittorrent (Web API v2)', url_ejemplo: 'http://localhost:8080', claves: ['usuario', 'password'], secreto_ref: 'qbittorrent', secreto_presente: false }
+		];
+	},
+	async crearCliente(n) {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		if (clientesDescarga.some((c) => c.nombre === n.nombre)) throw new ApiError(409, 'conflicto', 'ya existe un cliente con ese nombre');
+		const c: ClienteDescarga = { ...n, id: Math.max(0, ...clientesDescarga.map((x) => x.id)) + 1, secreto_presente: n.secreto_ref === 'transmission' };
+		clientesDescarga.push(c);
+		return c;
+	},
+	async editarCliente(id, cambios) {
+		const c = clientesDescarga.find((x) => x.id === id);
+		if (!c) throw new ApiError(404, 'no_encontrado', 'Cliente no encontrado');
+		Object.assign(c, cambios);
+		return { ...c };
+	},
+	async borrarCliente(id) {
+		const k = clientesDescarga.findIndex((x) => x.id === id);
+		if (k >= 0) clientesDescarga.splice(k, 1);
+	},
+	async probarCliente(id) {
+		await espera(400);
+		const c = clientesDescarga.find((x) => x.id === id);
+		return c?.secreto_presente ? { ok: true, version: c.tipo === 'transmission' ? '4.0.6 (rpc 17)' : 'v5.0.2 (api 2.11.2)', detalle: null }
+			: { ok: false, version: null, detalle: 'Credenciales rechazadas' };
+	},
+	async ajustes() { actual(); return Object.entries(ajustesMock).map(([clave, valor]) => ({ clave, valor })); },
+	async ajuste(clave) {
+		actual();
+		if (!(clave in ajustesMock)) throw new ApiError(404, 'no_encontrado', 'Ajuste no encontrado');
+		return { clave, valor: ajustesMock[clave], defecto: false };
+	},
+	async ponerAjuste(clave, valor) {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		ajustesMock[clave] = valor;
+		return { clave, valor };
 	},
 	async presupuestos(id) {
 		actual();

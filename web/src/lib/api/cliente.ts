@@ -1,4 +1,5 @@
 import type {
+	Ajuste, ClienteDescarga, NuevoClienteDescarga, PruebaCliente, TipoCliente,
 	Descarga, EpisodioFicha, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, Peticion,
 	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Yo
 } from './tipos.ts';
@@ -43,6 +44,17 @@ export interface Api {
 	borrarIndexador(id: number): Promise<void>;
 	probarIndexador(id: number): Promise<{ id: number; estado: string }>;
 	ponerPresupuestos(id: number, p: PresupuestoIn[]): Promise<PresupuestoUso[]>;
+	// clientes de descarga (admin para escribir)
+	clientes(): Promise<ClienteDescarga[]>;
+	tiposCliente(): Promise<TipoCliente[]>;
+	crearCliente(c: NuevoClienteDescarga): Promise<ClienteDescarga>;
+	editarCliente(id: number, cambios: Partial<NuevoClienteDescarga>): Promise<ClienteDescarga>;
+	borrarCliente(id: number): Promise<void>;
+	probarCliente(id: number): Promise<PruebaCliente>;
+	// ajustes del sistema (admin)
+	ajustes(): Promise<Ajuste[]>;
+	ajuste(clave: string): Promise<Ajuste & { defecto: boolean }>;
+	ponerAjuste(clave: string, valor: unknown): Promise<Ajuste>;
 }
 
 const qs = (o: Record<string, unknown>) => {
@@ -112,6 +124,17 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 		editarIndexador: (id, c) => req('PATCH', `/indexadores/${id}`, c),
 		borrarIndexador: (id) => req('DELETE', `/indexadores/${id}`),
 		probarIndexador: (id) => req('POST', `/indexadores/${id}/probar`),
-		ponerPresupuestos: (id, p) => req('PUT', `/indexadores/${id}/presupuestos`, p)
+		ponerPresupuestos: (id, p) => req('PUT', `/indexadores/${id}/presupuestos`, p),
+
+		clientes: () => get('/clientes'),
+		tiposCliente: () => get('/clientes/tipos'),
+		crearCliente: (c) => req('POST', '/clientes', c),
+		editarCliente: (id, c) => req('PATCH', `/clientes/${id}`, c),
+		borrarCliente: (id) => req('DELETE', `/clientes/${id}`),
+		probarCliente: (id) => req('POST', `/clientes/${id}/probar`),
+
+		ajustes: () => get('/sistema/ajustes'),
+		ajuste: (clave) => get(`/sistema/ajustes/${encodeURIComponent(clave)}`),
+		ponerAjuste: (clave, valor) => req('PUT', `/sistema/ajustes/${encodeURIComponent(clave)}`, { valor })
 	};
 }

@@ -1,7 +1,8 @@
 """python -m ecoarr.importar --sonarr X --radarr Y --prowlarr Z --seerr W [--simular]
 
 Pensado para ejecutarse dentro del contenedor, con las BBDD del stack actual
-montadas en solo lectura y la BBDD de Eco ARR ya migrada (alembic upgrade head).
+montadas en solo lectura y la base de datos ya migrada (alembic upgrade head).
+Importa también los clientes de descarga (Transmission/qBittorrent) y sus mapeos de rutas.
 """
 from __future__ import annotations
 
@@ -38,22 +39,23 @@ def argumentos(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--prowlarr", type=Path, help="prowlarr.db")
     p.add_argument("--seerr", type=Path, help="db.sqlite3 de Seerr")
     p.add_argument("--simular", action="store_true", help="hace todo y lo deshace al final; no escribe ficheros")
-    p.add_argument("--ruta", type=_par, action="append", metavar="SONARR=NAS",
-                   help="mapeo de rutas de Sonarr/Radarr (por defecto /data=/volume1/plex)")
+    p.add_argument("--ruta", type=_par, action="append", metavar="SONARR=AQUI",
+                   help="mapeo de rutas: carpeta vista por Sonarr/Radarr = carpeta vista por este contenedor "
+                        "(p. ej. /data=/media). Repetible; sin mapeo se usan tal cual")
     p.add_argument("--sin-comprobar-disco", action="store_true",
                    help="importa ficheros aunque no se vean en disco (por defecto se saltan y se informan)")
     p.add_argument("--secretos-salida", type=Path, default=datos / "secretos-importados.toml",
-                   help="TOML donde se añaden las credenciales de Prowlarr (0600; solo claves que falten)")
+                   help="TOML donde se añaden las credenciales de Prowlarr y de los clientes de descarga "
+                        "(0600; solo claves que falten)")
     p.add_argument("--credenciales", type=Path, default=datos / "usuarios.txt",
                    help="contraseñas iniciales de los usuarios creados desde Seerr (0600)")
     p.add_argument("--usuario", type=_par, action="append", metavar="SEERR=ECOARR",
-                   help="renombra un usuario de Seerr (p. ej. javucio=javi para unirlo al admin existente)")
+                   help="renombra un usuario de Seerr (p. ej. ana=admin para unirlo al admin existente)")
     p.add_argument("--dias-grabs", type=int, default=30,
                    help="adopta grabs sin importar de los últimos N días (0 = ninguno)")
-    p.add_argument("--escanear-peliculas", action="append", metavar="RAIZ", nargs="?",
-                   const="/volume1/plex/Peliculas",
-                   help="recorre RAIZ en disco (con subcarpetas, p. ej. Disney) y registra las películas que "
-                        "Radarr no conoce. Repetible; sin valor = /volume1/plex/Peliculas")
+    p.add_argument("--escanear-peliculas", action="append", metavar="RAIZ", nargs="?", const="",
+                   help="recorre RAIZ en disco (con subcarpetas) y registra las películas que Radarr no conoce. "
+                        "Repetible; sin valor = la carpeta de películas configurada")
     p.add_argument("--refrescar-tmdb", action="store_true",
                    help="vuelve a pedir a TMDB las series ya importadas (recalcula el mapa de temporadas)")
     p.add_argument("--informe", type=Path, help="guarda el informe completo en JSON")
@@ -67,7 +69,7 @@ def argumentos(argv: list[str] | None = None) -> argparse.Namespace:
 async def principal(a: argparse.Namespace) -> int:
     op = Opciones(
         sonarr=a.sonarr, radarr=a.radarr, prowlarr=a.prowlarr, seerr=a.seerr, simular=a.simular,
-        rutas=a.ruta or [("/data", "/volume1/plex")], comprobar_disco=not a.sin_comprobar_disco,
+        rutas=a.ruta or [], comprobar_disco=not a.sin_comprobar_disco,
         secretos_salida=a.secretos_salida, credenciales_salida=a.credenciales,
         mapa_usuarios=dict(a.usuario or []), dias_grabs=a.dias_grabs,
         escanear_peliculas=a.escanear_peliculas or [], refrescar_tmdb=a.refrescar_tmdb,

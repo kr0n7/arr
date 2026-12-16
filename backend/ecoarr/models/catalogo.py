@@ -32,6 +32,8 @@ class Obra(ConId, Base):
     ids_externos: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     vigilada: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     raiz: Mapped[str | None] = mapped_column(String(500))
+    # Animación de origen japonés (TMDB): decide la raíz de anime si está configurada.
+    anime: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     perfil_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("decision.perfil.id", ondelete="SET NULL"))
     orden_episodios: Mapped[str] = mapped_column(String(64), default="emision", server_default="emision")
     actualizado_tmdb: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

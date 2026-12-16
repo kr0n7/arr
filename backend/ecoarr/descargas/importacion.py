@@ -1,7 +1,7 @@
 """Importación: hardlink de la descarga a la biblioteca, sin copiar ni mover.
 
 El torrent sigue sembrando desde `downloads` y la biblioteca apunta al mismo
-inodo. Requiere que ambas rutas estén en el mismo volumen (/volume1/plex).
+inodo. Requiere que descargas y biblioteca estén en el mismo sistema de ficheros.
 Formatos de nombre configurables: los de Sonarr/Radarr actuales se leen en la
 migración (ajuste `importacion.formatos`); los de abajo son solo el respaldo.
 """
@@ -31,13 +31,13 @@ class ErrorImportacion(Exception):
 
 @dataclass
 class MapeoRutas:
-    """Ruta que ve Transmission (DSM) -> ruta que ve el contenedor."""
+    """Ruta que ve el cliente de descargas -> ruta que ve el contenedor de EcoARR."""
 
-    remota: str = "/volume1/plex"
-    local: str = "/volume1/plex"
+    remota: str = ""
+    local: str = ""
 
     def a_local(self, ruta: str) -> Path:
-        if ruta.startswith(self.remota):
+        if self.remota and dentro_de(ruta, self.remota):
             return Path(self.local + ruta[len(self.remota):])
         return Path(ruta)
 
@@ -45,7 +45,7 @@ class MapeoRutas:
 @dataclass
 class DestinoObra:
     tipo: str  # 'pelicula' | 'serie'
-    raiz: str  # p. ej. /volume1/plex/Peliculas
+    raiz: str  # p. ej. /media/peliculas
     titulo: str
     anio: int | None
     tmdb_id: int
@@ -54,6 +54,15 @@ class DestinoObra:
     # Carpeta que ya tiene la obra en la biblioteca (p. ej. la que creó Sonarr/Radarr).
     # Si existe, sustituye a la carpeta de la plantilla para no partir la obra en dos.
     carpeta: str | None = None
+
+
+def raiz_por_defecto(raices: dict, tipo: str, anime: bool = False) -> str:
+    """Carpeta de la biblioteca para una obra nueva: la de anime si existe y toca, si no la del tipo."""
+    if anime and raices.get(f"anime_{tipo}"):
+        return raices[f"anime_{tipo}"]
+    if not raices.get(tipo):
+        raise ErrorImportacion(f"no hay carpeta de biblioteca para «{tipo}» (Ajustes › Carpetas)")
+    return raices[tipo]
 
 
 def dentro_de(ruta: str, base: str) -> bool:

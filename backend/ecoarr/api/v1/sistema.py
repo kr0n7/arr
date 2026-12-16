@@ -3,9 +3,10 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ecoarr import __version__
+from ecoarr import __version__, ajustes_app
 from ecoarr.auth.deps import Actor, requiere
 from ecoarr.db import get_sesion
+from ecoarr.errores import ErrorApi, no_encontrado
 from ecoarr.models import Ajuste, Evento
 from ecoarr.schemas.comun import Pagina, Paginacion
 from ecoarr.schemas.sistema import AjusteIn, AjusteOut, EventoOut, Salud
@@ -48,10 +49,40 @@ async def ajustes_listar(_: Actor = Depends(requiere("admin")), s: AsyncSession 
     return (await s.execute(select(Ajuste).order_by(Ajuste.clave))).scalars().all()
 
 
+@router.get("/ajustes/{clave}")
+async def ajuste_leer(clave: str, _: Actor = Depends(requiere("admin")), s: AsyncSession = Depends(get_sesion)):
+    """Valor efectivo: el guardado o, si no hay, el de por defecto (`defecto: true`)."""
+    fila = await s.get(Ajuste, clave)
+    if fila is not None:
+        return {"clave": clave, "valor": fila.valor, "defecto": False}
+    if clave not in ajustes_app.DEFECTOS:
+        raise no_encontrado("ajuste")
+    return {"clave": clave, "valor": ajustes_app.DEFECTOS[clave], "defecto": True}
+
+
 @router.put("/ajustes/{clave}", response_model=AjusteOut)
 async def ajuste_guardar(clave: str, datos: AjusteIn, _: Actor = Depends(requiere("admin")), s: AsyncSession = Depends(get_sesion)):
+    if clave == "importacion.raices":
+        datos.valor = _validar_raices(datos.valor)
     stmt = insert(Ajuste).values(clave=clave, valor=datos.valor)
     stmt = stmt.on_conflict_do_update(index_elements=["clave"], set_={"valor": stmt.excluded.valor, "actualizado": func.now()})
     await s.execute(stmt)
     await s.commit()
     return await s.get(Ajuste, clave, populate_existing=True)
+
+
+def _validar_raices(v) -> dict:
+    """pelicula y serie obligatorias; anime_pelicula/anime_serie opcionales. Rutas absolutas."""
+    if not isinstance(v, dict):
+        raise ErrorApi(422, "importacion.raices debe ser un objeto")
+    fuera = {}
+    for k in ("pelicula", "serie", "anime_pelicula", "anime_serie"):
+        ruta = (v.get(k) or "").strip()
+        if not ruta:
+            if k in ("pelicula", "serie"):
+                raise ErrorApi(422, f"falta la carpeta de «{k}»")
+            continue
+        if not ruta.startswith("/"):
+            raise ErrorApi(422, f"«{k}» debe ser una ruta absoluta del contenedor")
+        fuera[k] = ruta.rstrip("/") or "/"
+    return fuera

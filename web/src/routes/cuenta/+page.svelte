@@ -59,9 +59,21 @@
 		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
 	</a>
 
+	<a class="tarjeta fila enlace" href="/clientes">
+		<div><strong>Clientes de descarga</strong><div class="tenue pequeno">{data.yo?.rol === 'admin' ? 'Transmission o qBittorrent: añadir, probar, carpetas y rutas' : 'Ver clientes'}</div></div>
+		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
+	</a>
+
+	{#if data.yo?.rol === 'admin'}
+		<a class="tarjeta fila enlace" href="/carpetas">
+			<div><strong>Carpetas de la biblioteca</strong><div class="tenue pequeno">Dónde van películas, series y anime</div></div>
+			<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
+		</a>
+	{/if}
+
 	<section class="tarjeta">
 		<h2>Tokens de API</h2>
-		<p class="tenue pequeno">Para scripts, Home Assistant o ECO: cabecera <code>Authorization: Bearer eco_…</code>. El token se muestra una sola vez.</p>
+		<p class="tenue pequeno">Para scripts u otras herramientas: cabecera <code>Authorization: Bearer eco_…</code>. El token se muestra una sola vez.</p>
 		<form class="crear" onsubmit={crear}>
 			<input class="campo" placeholder="Nombre (p. ej. home-assistant)" bind:value={nombre} maxlength="60" required />
 			<select class="campo" bind:value={ambito} aria-label="Ámbito">

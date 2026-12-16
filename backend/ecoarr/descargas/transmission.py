@@ -1,17 +1,18 @@
-"""Cliente RPC de Transmission (paquete DSM).
+"""Cliente RPC de Transmission.
 
 Protocolo: POST JSON a /transmission/rpc; la primera respuesta es 409 con la
 cabecera X-Transmission-Session-Id, que hay que reenviar. Auth básica opcional.
-Las descargas de Eco ARR llevan la etiqueta `ecoarr`; lo `manual` no se toca.
+Las descargas de EcoARR llevan la etiqueta `ecoarr`; lo demás no se toca.
 """
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass, field
 
 import httpx
 
-ETIQUETA = "ecoarr"
+from .cliente import ETIQUETA, ErrorCliente, Torrent
+
+__all__ = ["ETIQUETA", "ErrorTransmission", "Torrent", "Transmission", "torrent_desde_rpc"]
 CAMPOS = [
     "id", "hashString", "name", "status", "percentDone", "uploadRatio",
     "secondsSeeding", "downloadDir", "labels", "error", "errorString",
@@ -22,41 +23,25 @@ ESTADOS = {0: "parado", 1: "verificando", 2: "verificando", 3: "en_cola", 4: "de
            5: "en_cola_seed", 6: "sembrando"}
 
 
-class ErrorTransmission(Exception):
+class ErrorTransmission(ErrorCliente):
     pass
 
 
-@dataclass
-class Torrent:
-    id: int
-    hash: str
-    nombre: str
-    estado: str
-    progreso: float
-    ratio: float
-    segundos_seed: int
-    carpeta: str
-    etiquetas: list[str] = field(default_factory=list)
-    error: str | None = None
-    terminado: bool = False  # 100 % descargado
-    ficheros: list[dict] = field(default_factory=list)  # [{name, length}]
-
-    @classmethod
-    def desde_rpc(cls, t: dict) -> "Torrent":
-        return cls(
-            id=t["id"],
-            hash=t["hashString"].lower(),
-            nombre=t.get("name", ""),
-            estado=ESTADOS.get(t.get("status", 0), "desconocido"),
-            progreso=float(t.get("percentDone", 0.0)),
-            ratio=max(0.0, float(t.get("uploadRatio", 0.0))),
-            segundos_seed=int(t.get("secondsSeeding", 0)),
-            carpeta=t.get("downloadDir", ""),
-            etiquetas=list(t.get("labels") or []),
-            error=t.get("errorString") if t.get("error") else None,
-            terminado=float(t.get("percentDone", 0.0)) >= 1.0,
-            ficheros=[{"nombre": f["name"], "tamano": f.get("length", 0)} for f in t.get("files", [])],
-        )
+def torrent_desde_rpc(t: dict) -> Torrent:
+    return Torrent(
+        id=t["id"],
+        hash=t["hashString"].lower(),
+        nombre=t.get("name", ""),
+        estado=ESTADOS.get(t.get("status", 0), "desconocido"),
+        progreso=float(t.get("percentDone", 0.0)),
+        ratio=max(0.0, float(t.get("uploadRatio", 0.0))),
+        segundos_seed=int(t.get("secondsSeeding", 0)),
+        carpeta=t.get("downloadDir", ""),
+        etiquetas=list(t.get("labels") or []),
+        error=t.get("errorString") if t.get("error") else None,
+        terminado=float(t.get("percentDone", 0.0)) >= 1.0,
+        ficheros=[{"nombre": f["name"], "tamano": f.get("length", 0)} for f in t.get("files", [])],
+    )
 
 
 class Transmission:
@@ -74,13 +59,17 @@ class Transmission:
         cuerpo = {"method": metodo, "arguments": argumentos or {}}
         for _ in range(2):
             h = {"X-Transmission-Session-Id": self._sid} if self._sid else {}
-            r = await self._http.post(self.url, json=cuerpo, headers=h)
+            try:
+                r = await self._http.post(self.url, json=cuerpo, headers=h)
+            except httpx.HTTPError as e:
+                raise ErrorTransmission(f"sin conexión con {self.url}: {e}") from e
             if r.status_code == 409:
                 self._sid = r.headers.get("X-Transmission-Session-Id")
                 continue
             if r.status_code == 401:
                 raise ErrorTransmission("Credenciales de Transmission rechazadas")
-            r.raise_for_status()
+            if r.status_code >= 400:
+                raise ErrorTransmission(f"HTTP {r.status_code}")
             datos = r.json()
             if datos.get("result") != "success":
                 raise ErrorTransmission(datos.get("result", "error desconocido"))
@@ -116,7 +105,7 @@ class Transmission:
         if hashes:
             args["ids"] = hashes
         a = await self._rpc("torrent-get", args)
-        return [Torrent.desde_rpc(t) for t in a.get("torrents", [])]
+        return [torrent_desde_rpc(t) for t in a.get("torrents", [])]
 
     async def quitar(self, hash_: str, borrar_datos: bool) -> None:
         await self._rpc("torrent-remove", {"ids": [hash_], "delete-local-data": borrar_datos})

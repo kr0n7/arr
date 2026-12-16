@@ -75,6 +75,7 @@ async def guardar_obra(s: AsyncSession, fila: m.Obra, obra: Obra) -> None:
     fila.poster = obra.poster
     fila.fondo = obra.fondo
     fila.idioma_original = obra.idioma_original
+    fila.anime = obra.anime
     fila.ids_externos = obra.ids.model_dump(exclude_none=True)
     fila.actualizado_tmdb = datetime.now(timezone.utc)
 
