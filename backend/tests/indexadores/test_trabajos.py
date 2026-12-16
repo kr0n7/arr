@@ -5,11 +5,11 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from ecoarr import db, secretos
-from ecoarr.indexadores import servicio
-from ecoarr.jobs.cola import Contexto
-from ecoarr.models import Ajuste, Alias, Cliente, Descarga, Fichero, Indexador, Llamada, Obra, Peticion, Presupuesto, Release
-from ecoarr.models.sistema import Trabajo
+from sparrow import db, secretos
+from sparrow.indexadores import servicio
+from sparrow.jobs.cola import Contexto
+from sparrow.models import Ajuste, Alias, Cliente, Descarga, Fichero, Indexador, Llamada, Obra, Peticion, Presupuesto, Release
+from sparrow.models.sistema import Trabajo
 
 UA = "Prowlarr/2.0.0.0 (alpine 3.22.0)"
 
@@ -48,7 +48,7 @@ class Red:
             return httpx.Response(200, json={"result": "success", "arguments": {"torrents": [{
                 "id": 1, "hashString": "aa11", "name": self.nombre, "status": 6 if self.terminado else 4,
                 "percentDone": 1.0 if self.terminado else 0.3, "uploadRatio": 0.1, "secondsSeeding": 5,
-                "downloadDir": self.carpeta, "labels": ["ecoarr"], "error": 0, "errorString": "", "files": []}]}})
+                "downloadDir": self.carpeta, "labels": ["sparrow"], "error": 0, "errorString": "", "files": []}]}})
         return httpx.Response(200, json={"result": "success", "arguments": {}})
 
 
@@ -85,7 +85,7 @@ async def _datos(s, raiz=None, carpeta="/volume1/plex/downloads"):
 
 
 async def test_procesar_peticion_de_punta_a_punta(sesion, red):
-    from ecoarr.indexadores.trabajos import procesar
+    from sparrow.indexadores.trabajos import procesar
 
     r = red("Origen (2010) 1080p BluRay x264 Castellano AC3")
     obra_id, idx_id, p_id = await _datos(sesion)
@@ -98,7 +98,7 @@ async def test_procesar_peticion_de_punta_a_punta(sesion, red):
 
     sesion.expire_all()
     d = (await sesion.execute(select(Descarga))).scalar_one()
-    assert (d.hash, d.estado, d.etiqueta, d.indexador_id) == ("aa11", "encolada", "ecoarr", idx_id)
+    assert (d.hash, d.estado, d.etiqueta, d.indexador_id) == ("aa11", "encolada", "sparrow", idx_id)
     rel = (await sesion.execute(select(Release))).scalar_one()
     assert rel.rechazo is None and rel.parseo["resolucion"] == 1080 and rel.parseo["_seed_minimo"] == 345600
     llamadas = (await sesion.execute(select(Llamada.tipo, Llamada.resultado).order_by(Llamada.id))).all()
@@ -112,7 +112,7 @@ async def test_procesar_peticion_de_punta_a_punta(sesion, red):
 
 
 async def test_release_que_no_es_la_obra_no_se_descarga(sesion, red):
-    from ecoarr.indexadores.trabajos import procesar
+    from sparrow.indexadores.trabajos import procesar
 
     red("Otra Pelicula Distinta (2010) 1080p BluRay Castellano")
     obra_id, idx_id, p_id = await _datos(sesion)
@@ -125,8 +125,8 @@ async def test_release_que_no_es_la_obra_no_se_descarga(sesion, red):
 
 
 async def test_seguimiento_importa_con_hardlink(sesion, red, tmp_path):
-    from ecoarr.descargas.trabajos import seguimiento
-    from ecoarr.indexadores.trabajos import procesar
+    from sparrow.descargas.trabajos import seguimiento
+    from sparrow.indexadores.trabajos import procesar
 
     nombre = "Origen (2010) 1080p BluRay x264 Castellano AC3"
     descargas = tmp_path / "downloads"
@@ -173,8 +173,8 @@ class RedDuplicado(Red):
 
 
 async def test_torrent_duplicado_es_ajeno_y_nunca_se_quita(sesion, monkeypatch, tmp_path):
-    from ecoarr.descargas.trabajos import seguimiento
-    from ecoarr.indexadores.trabajos import procesar
+    from sparrow.descargas.trabajos import seguimiento
+    from sparrow.indexadores.trabajos import procesar
 
     nombre = "Origen (2010) 1080p BluRay x264 Castellano AC3"
     disney = tmp_path / "Peliculas" / "Disney"
@@ -208,8 +208,8 @@ async def test_peticion_de_episodios_sueltos_solo_busca_esos(sesion, red):
     """Petición con episodios (numeración TMDB): el motor no intenta el resto de la temporada."""
     from datetime import date
 
-    from ecoarr.indexadores.trabajos import procesar
-    from ecoarr.models import Episodio, PeticionEpisodio, PeticionTemporada, Temporada
+    from sparrow.indexadores.trabajos import procesar
+    from sparrow.models import Episodio, PeticionEpisodio, PeticionTemporada, Temporada
 
     red("Otra Cosa S05E09 1080p WEB-DL Castellano")  # nada casa: queda en sin_resultado
     obra = Obra(tmdb_id=1399, tipo="serie", titulo="Juego de tronos", titulo_original="Game of Thrones", anio=2011)
@@ -238,9 +238,9 @@ async def test_serie_con_mapa_busca_y_casa_con_la_temporada_oficial(sesion, red)
     """Boticaria: TMDB S01E54 se pide a HD-Olimpo como temporada 3 y casa con «S03E06»."""
     from datetime import date
 
-    from ecoarr.catalogo.numeracion import MapaTemporadas
-    from ecoarr.indexadores.trabajos import procesar
-    from ecoarr.models import Episodio, PeticionEpisodio, PeticionTemporada, Temporada
+    from sparrow.catalogo.numeracion import MapaTemporadas
+    from sparrow.indexadores.trabajos import procesar
+    from sparrow.models import Episodio, PeticionEpisodio, PeticionTemporada, Temporada
 
     r = red("Los diarios de la boticaria S03E06 1080p WEB-DL Castellano [HDO]")
     r.tamano = 1024**3  # un episodio de 24 min

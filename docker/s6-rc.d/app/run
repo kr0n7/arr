@@ -1,3 +1,4 @@
 #!/command/with-contenv bash
+source /etc/s6-overlay/scripts/entorno
 cd /app/backend
-exec s6-setuidgid ecoarr uvicorn ecoarr.main:app --host 0.0.0.0 --port "${ECOARR_PUERTO:-8080}" --proxy-headers --forwarded-allow-ips="${ECOARR_PROXIES_CONFIANZA:-127.0.0.1}"
+exec s6-setuidgid sparrow uvicorn sparrow.main:app --host 0.0.0.0 --port "${SPARROW_PUERTO:-8080}" --proxy-headers --forwarded-allow-ips="${SPARROW_PROXIES_CONFIANZA:-127.0.0.1}"

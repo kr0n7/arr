@@ -1,7 +1,7 @@
-from ecoarr.decision.seleccion import (
+from sparrow.decision.seleccion import (
     InfoRelease, Objetivo, PerfilDecision, elegir, evaluar, info_desde,
 )
-from ecoarr.indexadores.modelos import ReleaseIndexador
+from sparrow.indexadores.modelos import ReleaseIndexador
 
 GB = 1024**3
 

@@ -37,7 +37,7 @@ _OBSOLETOS = ("descargas.carpeta", "descargas.categorias", "descargas.mapeo_ruta
 
 def _secretos() -> dict:
     try:
-        from ecoarr.secretos import cargar
+        from sparrow.secretos import cargar
 
         return cargar(recargar=True)
     except Exception:  # noqa: BLE001 - sin fichero de secretos legible

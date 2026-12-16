@@ -1,7 +1,7 @@
 import pytest
 
-from ecoarr.catalogo.modelos import Episodio, GrupoEpisodios, Temporada
-from ecoarr.catalogo.numeracion import (
+from sparrow.catalogo.modelos import Episodio, GrupoEpisodios, Temporada
+from sparrow.catalogo.numeracion import (
     MapaTemporadas,
     elegir_grupo_tracker,
     episodios_tmdb_de_release,
@@ -9,7 +9,7 @@ from ecoarr.catalogo.numeracion import (
     absolutos_secuenciales,
     numero_en_tracker,
 )
-from ecoarr.catalogo.parser import parsear_release
+from sparrow.catalogo.parser import parsear_release
 
 # TMDB: una temporada de 24 + especiales. Tracker: S01 (1-12) y S02 (13-24).
 TEMPS = [

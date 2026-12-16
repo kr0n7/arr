@@ -34,11 +34,11 @@
 	}
 </script>
 
-<svelte:head><title>Entrar · Eco ARR</title></svelte:head>
+<svelte:head><title>Entrar · Sparrow</title></svelte:head>
 
 <div class="pantalla">
 	<form onsubmit={entrar}>
-		<div class="marca"><span class="logo"></span>Eco ARR</div>
+		<div class="marca"><span class="logo"></span>Sparrow</div>
 		{#if configurado === false}
 			<p class="tenue">Primer arranque: crea el usuario administrador.</p>
 		{/if}

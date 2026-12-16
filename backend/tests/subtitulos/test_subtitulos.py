@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
-from ecoarr.subtitulos.buscador import Candidato, buscar_y_guardar, proxima_espera
-from ecoarr.subtitulos.sondeo import necesita_subtitulos, parsear_ffprobe, subs_externos
+from sparrow.subtitulos.buscador import Candidato, buscar_y_guardar, proxima_espera
+from sparrow.subtitulos.sondeo import necesita_subtitulos, parsear_ffprobe, subs_externos
 
 FF = {"format": {"duration": "5400.5"}, "streams": [
     {"codec_type": "video"},

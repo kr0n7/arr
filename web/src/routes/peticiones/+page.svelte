@@ -20,7 +20,7 @@
 	const ventana = (s: number) => (s >= 86400 ? `${s / 86400 === 1 ? '' : s / 86400 + ' '}día` : s >= 3600 ? `${s / 3600 === 1 ? '' : s / 3600 + ' '}hora` : `${s / 60} min`);
 </script>
 
-<svelte:head><title>Peticiones · Eco ARR</title></svelte:head>
+<svelte:head><title>Peticiones · Sparrow</title></svelte:head>
 
 <div class="contenedor">
 	<div class="cab"><h1>Peticiones</h1><a class="tenue pequeno" href="/indexadores">Indexadores</a></div>

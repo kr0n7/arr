@@ -1,6 +1,6 @@
 import pytest
 
-from ecoarr.catalogo.parser import FUENTES, parsear_release
+from sparrow.catalogo.parser import FUENTES, parsear_release
 
 CASOS = [
     ("The.Last.of.Us.S01E03.1080p.WEB-DL.DUAL.Castellano.DD5.1.x264-PuntoTorrent",

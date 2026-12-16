@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from ecoarr.catalogo.tvdb import URL_TVDB, ClienteTVDB
+from sparrow.catalogo.tvdb import URL_TVDB, ClienteTVDB
 
 
 @pytest.mark.asyncio

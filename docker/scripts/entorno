@@ -1,0 +1,11 @@
+# Se carga al principio de cada servicio (source). Variables SPARROW_*; las ECOARR_*
+# (nombre anterior de la app) siguen valiendo cuando la SPARROW_* equivalente no está.
+while IFS='=' read -r _k _v; do
+  case "$_k" in
+    ECOARR_*) _n="SPARROW_${_k#ECOARR_}"; [ -n "${!_n+x}" ] || export "$_n=$_v" ;;
+  esac
+done < <(env)
+unset _k _v _n
+# Postgres interno por socket unix si no se indica otra base de datos.
+export SPARROW_BD_URL="${SPARROW_BD_URL:-postgresql+asyncpg://sparrow@/sparrow?host=/run/postgresql}"
+export SPARROW_DATOS="${SPARROW_DATOS:-/data}"

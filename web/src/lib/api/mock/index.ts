@@ -12,7 +12,7 @@ import { secciones, semillas, type Semilla } from './datos.ts';
  */
 
 /** Marca que el build real comprueba que NO aparece (ver vite.config.ts). */
-export const MARCA_MOCK = '__ECOARR_API_MOCK__';
+export const MARCA_MOCK = '__SPARROW_API_MOCK__';
 export const PISTA_DEMO = 'Modo demo: demo / demo (admin) o invitado / invitado.';
 
 const espera = (ms = 120) => new Promise((r) => setTimeout(r, ms));
@@ -25,7 +25,7 @@ const USUARIOS: Yo[] = [
 	{ id: 1, usuario: 'demo', rol: 'admin', ambito: 'admin' },
 	{ id: 2, usuario: 'invitado', rol: 'usuario', ambito: 'peticiones' }
 ];
-const CLAVE = 'ecoarr_mock_sesion';
+const CLAVE = 'sparrow_mock_sesion';
 function actual(): Yo {
 	const id = Number(sessionStorage.getItem(CLAVE));
 	const u = USUARIOS.find((x) => x.id === id);
@@ -59,7 +59,7 @@ function crear(s: Semilla, usuario: Yo, temporadas: number[] | null, t0: number,
 	const i: Interna = {
 		t0,
 		fijo,
-		indexador: id % 2 ? 'HD-Olimpo' : 'PuntoTorrent',
+		indexador: id % 2 ? 'Tracker API' : 'Tracker web',
 		tamano: (s.tipo === 'pelicula' ? 2.4 + (s.tmdb_id % 5) : 6.6 * (temporadas?.length ?? 1)) * 1024 ** 3,
 		p: {
 			id, obra_id: s.tmdb_id, usuario_id: usuario.id, usuario: usuario.usuario, motivo: null, temporadas: temporadas ?? [],
@@ -96,8 +96,8 @@ function descargaDe(i: Interna): Descarga | null {
 	const vel = bajando ? (i.fijo ? 4.2 * 1024 ** 2 : i.tamano / 40) : 0;
 	return {
 		id: i.p.id, hash: (i.p.id * 2654435761).toString(16).padStart(40, '0'), obra_id: i.p.obra_id, episodio_id: null,
-		indexador_id: i.indexador === 'HD-Olimpo' ? 1 : 2, nombre, estado: bajando ? 'descargando' : 'sembrando',
-		progreso: f.progreso, ratio: bajando ? 0.1 : 1.2, etiqueta: 'ecoarr', creado: i.p.creada, actualizado: iso(Date.now()),
+		indexador_id: i.indexador === 'Tracker API' ? 1 : 2, nombre, estado: bajando ? 'descargando' : 'sembrando',
+		progreso: f.progreso, ratio: bajando ? 0.1 : 1.2, etiqueta: 'sparrow', creado: i.p.creada, actualizado: iso(Date.now()),
 		tamano: i.tamano, velocidad_bps: vel, eta_segundos: bajando ? Math.round((i.tamano * (1 - f.progreso)) / vel) : null
 	};
 }
@@ -121,7 +121,7 @@ function eventosDe(i: Interna): Evento[] {
 	const demo = { ...USUARIOS[0] }, inv = { ...USUARIOS[1] };
 	crear(semilla('pelicula', 1011)!, demo, null, min(90), {
 		estado: 'buscando',
-		eventos: [[min(90), 'Petición aprobada automáticamente.', 'aprobada'], [min(85), 'Presupuesto horario agotado en HD-Olimpo. Reintento a las ' + new Date(min(-25)).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + '.', 'buscando']]
+		eventos: [[min(90), 'Petición aprobada automáticamente.', 'aprobada'], [min(85), 'Presupuesto horario agotado en Tracker API. Reintento a las ' + new Date(min(-25)).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + '.', 'buscando']]
 	});
 	crear(semilla('pelicula', 1007)!, demo, null, min(25), {
 		estado: 'descargando', progreso: 0.63,
@@ -133,7 +133,7 @@ function eventosDe(i: Interna): Evento[] {
 })();
 
 // Persistencia de la demo: las peticiones creadas sobreviven a recargas (sessionStorage).
-const CLAVE_PET = 'ecoarr_mock_peticiones';
+const CLAVE_PET = 'sparrow_mock_peticiones';
 type Guardada = { tipo: string; tmdb_id: number; usuario: number; temporadas: number[] | null; t0: number; fijo?: Interna['fijo'] };
 const SEMBRADAS = peticiones.length;
 function guardar() {
@@ -185,8 +185,8 @@ function puntuar(s: Semilla, q: string): number {
 }
 
 const indexadores: Indexador[] = [
-	{ id: 1, nombre: 'HD-Olimpo', tipo: 'hdolimpo', activo: true, prioridad: 1, url_base: 'https://hd-olimpo.club/', secreto_ref: 'hdolimpo', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 10, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] },
-	{ id: 2, nombre: 'PuntoTorrent', tipo: 'puntotorrent', activo: true, prioridad: 2, url_base: 'https://xbt.puntotorrent.com/', secreto_ref: 'puntotorrent', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 20, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] }
+	{ id: 1, nombre: 'Tracker API', tipo: 'unit3d', activo: true, prioridad: 1, url_base: 'https://tracker-api.example/', secreto_ref: 'tracker_api', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 10, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] },
+	{ id: 2, nombre: 'Tracker web', tipo: 'manual', activo: true, prioridad: 2, url_base: 'https://tracker-web.example/', secreto_ref: 'tracker_web', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 20, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] }
 ];
 
 const clientesDescarga: ClienteDescarga[] = [
@@ -221,7 +221,7 @@ export const apiMock: Api & { marca: string } = {
 		const prefijo = Math.random().toString(36).slice(2, 10);
 		const t = { id: tokens.length + 1, nombre: nombre || 'sin nombre', prefijo, ambito, caduca: caduca_en, ultimo_uso: null, revocado: false, creado: iso(Date.now()), u: yo.id };
 		tokens.push(t);
-		return { ...t, token: `eco_${prefijo}_${crypto.randomUUID().replace(/-/g, '')}` };
+		return { ...t, token: `spw_${prefijo}_${crypto.randomUUID().replace(/-/g, '')}` };
 	},
 	async revocarToken(id) { const t = tokens.find((x) => x.id === id); if (t) t.revocado = true; },
 
@@ -312,9 +312,8 @@ export const apiMock: Api & { marca: string } = {
 	},
 	async tiposIndexador() {
 		return [
-			{ tipo: 'hdolimpo', nombre: 'HD-Olimpo (API UNIT3D)', url_base: 'https://hd-olimpo.club/', secreto_ref: 'hdolimpo', claves: ['token'], secreto_presente: true },
-			{ tipo: 'puntotorrent', nombre: 'PuntoTorrent (login web)', url_base: 'https://xbt.puntotorrent.com/', secreto_ref: 'puntotorrent', claves: ['usuario', 'password'], secreto_presente: true },
-			{ tipo: 'unionfansub', nombre: 'UnionFansub (login por formulario, bajo impacto)', url_base: 'https://torrent.unionfansub.com/', secreto_ref: 'unionfansub', claves: ['usuario', 'password'], secreto_presente: true, perfil_huella: 'ecoarr' as const, presupuesto: { ventana_segundos: 86400, max_consultas: 30, max_grabs: 5, intervalo_min_segundos: 30 } },
+			{ tipo: 'unit3d', nombre: 'Tracker con API (token)', url_base: 'https://tracker-api.example/', secreto_ref: 'tracker_api', claves: ['token'], secreto_presente: true },
+			{ tipo: 'identificado', nombre: 'Tracker de bajo impacto (login por formulario)', url_base: 'https://tracker-web.example/', secreto_ref: 'tracker_web', claves: ['usuario', 'password'], secreto_presente: true, perfil_huella: 'identificado' as const, presupuesto: { ventana_segundos: 86400, max_consultas: 30, max_grabs: 5, intervalo_min_segundos: 30 } },
 			{ tipo: 'manual', nombre: 'Web con plantilla (ajustes.plantilla)', url_base: '', secreto_ref: null, claves: ['usuario', 'password'], secreto_presente: false }
 		];
 	},

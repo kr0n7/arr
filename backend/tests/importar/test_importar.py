@@ -10,13 +10,13 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
-from ecoarr import db
-from ecoarr.catalogo.servicio import AliasEnMemoria, Catalogo
-from ecoarr.catalogo.tmdb import URL_BASE, ClienteTMDB
-from ecoarr.importar import Importador, Opciones, fusionar_secretos, resumen
-from ecoarr.importar.fuentes import calidad, CALIDADES_SONARR, idiomas, leer_grabs, segundos
-from ecoarr.importar.nucleo import mapear, tmdb_de_carpeta
-from ecoarr.models import Cliente, Descarga, Episodio, Fichero, Indexador, Obra, Peticion, Temporada, Usuario
+from sparrow import db
+from sparrow.catalogo.servicio import AliasEnMemoria, Catalogo
+from sparrow.catalogo.tmdb import URL_BASE, ClienteTMDB
+from sparrow.importar import Importador, Opciones, fusionar_secretos, resumen
+from sparrow.importar.fuentes import calidad, CALIDADES_SONARR, idiomas, leer_grabs, segundos
+from sparrow.importar.nucleo import mapear, tmdb_de_carpeta
+from sparrow.models import Cliente, Descarga, Episodio, Fichero, Indexador, Obra, Peticion, Temporada, Usuario
 
 from ..catalogo.conftest import FalsoTMDB
 
@@ -319,8 +319,8 @@ def test_grabs_respetan_ventana(stack):
 
 
 async def test_cli_simular(stack, cat, monkeypatch, capsys):
-    from ecoarr.catalogo import dependencias
-    from ecoarr.importar.__main__ import argumentos, principal
+    from sparrow.catalogo import dependencias
+    from sparrow.importar.__main__ import argumentos, principal
 
     monkeypatch.setattr(dependencias, "cliente_tmdb", lambda: cat.tmdb)
     a = argumentos(["--sonarr", str(stack["sonarr"]), "--radarr", str(stack["radarr"]),
@@ -334,7 +334,7 @@ async def test_cli_simular(stack, cat, monkeypatch, capsys):
 
 
 def test_cli_exige_una_fuente():
-    from ecoarr.importar.__main__ import argumentos
+    from sparrow.importar.__main__ import argumentos
 
     with pytest.raises(SystemExit):
         argumentos([])
@@ -448,7 +448,7 @@ async def test_escanear_suelta_en_coleccion_y_sin_anio(tmp_path, cat):
 
 
 async def test_peticion_aprobada_ya_en_biblioteca_queda_disponible(stack, cat):
-    """Seerr deja «aprobada» lo ya descargado: no debe salir como pedido en Eco ARR."""
+    """Seerr deja «aprobada» lo ya descargado: no debe salir como pedido en Sparrow."""
     con = sqlite3.connect(stack["seerr"])
     con.execute("UPDATE media_request SET status = 2 WHERE id = 2")  # aprobada, media «procesando»
     con.commit()

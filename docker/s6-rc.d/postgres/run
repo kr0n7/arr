@@ -1,3 +1,4 @@
 #!/command/with-contenv bash
-if [ "${ECOARR_PG_INTERNO:-1}" != "1" ]; then exec sleep infinity; fi
-exec s6-setuidgid postgres postgres -D "${ECOARR_DATOS:-/data}/postgres"
+source /etc/s6-overlay/scripts/entorno
+if [ "${SPARROW_PG_INTERNO:-1}" != "1" ]; then exec sleep infinity; fi
+exec s6-setuidgid postgres postgres -D "${SPARROW_DATOS:-/data}/postgres"

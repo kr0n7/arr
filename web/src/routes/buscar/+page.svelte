@@ -70,7 +70,7 @@
 	}
 </script>
 
-<svelte:head><title>Buscar · Eco ARR</title></svelte:head>
+<svelte:head><title>Buscar · Sparrow</title></svelte:head>
 
 <div class="contenedor">
 	<form class="barra" role="search" onsubmit={(e) => { e.preventDefault(); buscar(); }}>
