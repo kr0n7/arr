@@ -54,6 +54,8 @@ def argumentos(argv: list[str] | None = None) -> argparse.Namespace:
                    const="/volume1/plex/Peliculas",
                    help="recorre RAIZ en disco (con subcarpetas, p. ej. Disney) y registra las películas que "
                         "Radarr no conoce. Repetible; sin valor = /volume1/plex/Peliculas")
+    p.add_argument("--refrescar-tmdb", action="store_true",
+                   help="vuelve a pedir a TMDB las series ya importadas (recalcula el mapa de temporadas)")
     p.add_argument("--informe", type=Path, help="guarda el informe completo en JSON")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
@@ -68,7 +70,7 @@ async def principal(a: argparse.Namespace) -> int:
         rutas=a.ruta or [("/data", "/volume1/plex")], comprobar_disco=not a.sin_comprobar_disco,
         secretos_salida=a.secretos_salida, credenciales_salida=a.credenciales,
         mapa_usuarios=dict(a.usuario or []), dias_grabs=a.dias_grabs,
-        escanear_peliculas=a.escanear_peliculas or [],
+        escanear_peliculas=a.escanear_peliculas or [], refrescar_tmdb=a.refrescar_tmdb,
     )
     try:
         tmdb = dependencias.cliente_tmdb()

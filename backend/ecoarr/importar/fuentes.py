@@ -12,7 +12,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -82,6 +82,13 @@ def _fecha(valor) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+def _dia(valor) -> date | None:
+    try:
+        return date.fromisoformat(str(valor)[:10]) if valor else None
+    except ValueError:
+        return None
+
+
 def idiomas(valor) -> list[str]:
     """MediaInfo de Sonarr/Radarr: lista o «spa/eng» → ['es', 'en'] sin repetir."""
     if not valor:
@@ -137,6 +144,7 @@ class EpisodioArr:
     absoluto: int | None
     vigilado: bool
     fichero_id: int | None
+    fecha: date | None = None  # AirDate (fecha de emisión según TVDB)
 
 
 @dataclass
@@ -210,14 +218,16 @@ def leer_sonarr(ruta: str | Path) -> list[SerieArr]:
             s = series.get(r["SeriesId"])
             if s:
                 s.ficheros[r["Id"]] = _fichero(r, s.ruta, CALIDADES_SONARR)
+        fecha = "AirDate" if "AirDate" in _columnas(c, "Episodes") else "NULL AS AirDate"
         for r in c.execute(
-            "SELECT SeriesId, SeasonNumber, EpisodeNumber, AbsoluteEpisodeNumber, Monitored, EpisodeFileId "
-            "FROM Episodes ORDER BY SeriesId, SeasonNumber, EpisodeNumber"
+            "SELECT SeriesId, SeasonNumber, EpisodeNumber, AbsoluteEpisodeNumber, Monitored, EpisodeFileId, "
+            f"{fecha} FROM Episodes ORDER BY SeriesId, SeasonNumber, EpisodeNumber"
         ):
             s = series.get(r["SeriesId"])
             if s:
                 s.episodios.append(EpisodioArr(r["SeasonNumber"], r["EpisodeNumber"], r["AbsoluteEpisodeNumber"],
-                                               bool(r["Monitored"]), r["EpisodeFileId"] or None))
+                                               bool(r["Monitored"]), r["EpisodeFileId"] or None,
+                                               _dia(r["AirDate"])))
         return list(series.values())
     finally:
         c.close()

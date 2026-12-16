@@ -285,7 +285,7 @@ Normas:
 
 ## Estado y pendientes
 
-Hecho y con tests (172 en verde): núcleo, catálogo con mapa de temporadas, indexadores y gobernador, decisión, descargas, importación y subtítulos, contenedor único y CI. La GUI está en su propio PR.
+Hecho y con tests (175 en verde): núcleo, catálogo con mapa de temporadas, indexadores y gobernador, decisión, descargas, importación y subtítulos, contenedor único y CI. La GUI está en su propio PR.
 
 Pendiente antes de sustituir al ecosistema actual (detalle en [docs/PLAN.md](docs/PLAN.md) y [docs/INDEXADORES.md](docs/INDEXADORES.md#pendiente-antes-de-la-primera-consulta-real)):
 
