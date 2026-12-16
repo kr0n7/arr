@@ -285,6 +285,61 @@ def leer_grabs(ruta: str | Path, tipo: str, desde: datetime) -> list[GrabArr]:
         c.close()
 
 
+# ---------------- clientes de descarga (Sonarr/Radarr) ----------------
+@dataclass
+class ClienteArr:
+    nombre: str
+    implementacion: str  # 'Transmission' | 'QBittorrent' | ...
+    activo: bool
+    prioridad: int
+    url: str
+    usuario: str | None
+    password: str | None
+    categoria: str | None  # tvCategory / movieCategory
+    carpeta: str | None  # tvDirectory / movieDirectory (solo Transmission)
+    origen: str  # 'sonarr' | 'radarr'
+
+
+@dataclass
+class MapeoArr:
+    host: str
+    remota: str
+    local: str
+
+
+def leer_clientes(ruta: str | Path, tipo: str) -> tuple[list[ClienteArr], list[MapeoArr]]:
+    """DownloadClients y RemotePathMappings de Sonarr/Radarr. tipo: 'sonarr' | 'radarr'."""
+    c = abrir(ruta)
+    pre = "tv" if tipo == "sonarr" else "movie"
+    try:
+        tablas = {x[0] for x in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        clientes = []
+        filas = c.execute("SELECT Name, Implementation, Settings, Enable, Priority FROM DownloadClients ORDER BY Id") \
+            if "DownloadClients" in tablas else []
+        for r in filas:
+            st = _json(r["Settings"], {}) or {}
+            esquema = "https" if st.get("useSsl") else "http"
+            base = (st.get("urlBase") or "").strip("/")
+            url = f"{esquema}://{st.get('host', 'localhost')}:{st.get('port', '')}"
+            if r["Implementation"] == "Transmission":
+                url += f"/{base or 'transmission'}/rpc"
+            elif base:
+                url += f"/{base}"
+            clientes.append(ClienteArr(
+                nombre=r["Name"], implementacion=r["Implementation"], activo=bool(r["Enable"]),
+                prioridad=r["Priority"] or 1, url=url, usuario=st.get("username") or None,
+                password=st.get("password") or None, categoria=st.get(f"{pre}Category") or None,
+                carpeta=st.get(f"{pre}Directory") or None, origen=tipo,
+            ))
+        mapeos = []
+        if "RemotePathMappings" in tablas:
+            for r in c.execute("SELECT Host, RemotePath, LocalPath FROM RemotePathMappings"):
+                mapeos.append(MapeoArr(r["Host"], r["RemotePath"].rstrip("/"), r["LocalPath"].rstrip("/")))
+        return clientes, mapeos
+    finally:
+        c.close()
+
+
 # ---------------- Prowlarr ----------------
 @dataclass
 class IndexadorProwlarr:

@@ -16,7 +16,7 @@ from ecoarr.catalogo.tmdb import URL_BASE, ClienteTMDB
 from ecoarr.importar import Importador, Opciones, fusionar_secretos, resumen
 from ecoarr.importar.fuentes import calidad, CALIDADES_SONARR, idiomas, leer_grabs, segundos
 from ecoarr.importar.nucleo import mapear, tmdb_de_carpeta
-from ecoarr.models import Descarga, Episodio, Fichero, Indexador, Obra, Peticion, Temporada, Usuario
+from ecoarr.models import Cliente, Descarga, Episodio, Fichero, Indexador, Obra, Peticion, Temporada, Usuario
 
 from ..catalogo.conftest import FalsoTMDB
 
@@ -77,7 +77,16 @@ def stack(tmp_path):
                                  Quality TEXT, MediaInfo TEXT);
         CREATE TABLE History (Id INTEGER PRIMARY KEY, MovieId INTEGER, SourceTitle TEXT, Date TEXT,
                               EventType INTEGER, DownloadId TEXT);
+        CREATE TABLE DownloadClients (Id INTEGER PRIMARY KEY, Enable INTEGER, Name TEXT, Implementation TEXT,
+                                      Settings TEXT, Priority INTEGER);
+        CREATE TABLE RemotePathMappings (Id INTEGER PRIMARY KEY, Host TEXT, RemotePath TEXT, LocalPath TEXT);
     """, [
+        ("INSERT INTO DownloadClients VALUES (?,?,?,?,?,?)", [
+            (1, 1, "Transmission", "Transmission", json.dumps({
+                "host": "torrent.lan", "port": 9091, "urlBase": "/transmission/", "username": "tu",
+                "password": "tp", "movieCategory": "radarr", "movieDirectory": "/downloads/radarr"}), 1),
+            (2, 1, "Sab", "Sabnzbd", "{}", 1)]),
+        ("INSERT INTO RemotePathMappings VALUES (?,?,?,?)", [(1, "torrent.lan", "/downloads", "/data/downloads")]),
         ("INSERT INTO MovieMetadata VALUES (?,?,?,?,?)", [(1, 120, "tt0120737", "The Fellowship", 2001),
                                                           (2, 0, None, "Sin TMDB", 1999)]),
         ("INSERT INTO Movies VALUES (?,?,?,?,?)", [(1, "/data/Peliculas/El senor (2001) {tmdb-120}", 0, 1, 1),
@@ -177,7 +186,8 @@ async def test_simular_no_guarda_nada(stack, cat):
         inf = await Importador(s, cat, _opciones(stack, simular=True)).ejecutar()
     assert inf.simulado
     assert inf.peliculas["nuevas"] == 1 and inf.series["nuevas"] == 1
-    assert inf.secretos == ["hdolimpo.token", "puntotorrent.usuario", "puntotorrent.password"]
+    assert inf.secretos == ["cliente_transmission.usuario", "cliente_transmission.password",
+                            "hdolimpo.token", "puntotorrent.usuario", "puntotorrent.password"]
     for modelo in (Obra, Fichero, Indexador, Usuario, Peticion, Descarga):
         assert await _contar(modelo) == 0
     assert not (stack["tmp"] / "out").exists()
@@ -229,7 +239,14 @@ async def test_importacion_completa_e_idempotente(stack, cat):
     assert idx["PuntoTorrent"].url_base == "https://xbt.puntotorrent.com/"
     sec_path = stack["tmp"] / "out" / "secretos.toml"
     sec = tomllib.loads(sec_path.read_text())
-    assert sec == {"hdolimpo": {"token": "TOKEN-HDO"}, "puntotorrent": {"usuario": "javi", "password": 'p"ass'}}
+    assert sec == {"hdolimpo": {"token": "TOKEN-HDO"}, "puntotorrent": {"usuario": "javi", "password": 'p"ass'},
+                   "cliente_transmission": {"usuario": "tu", "password": "tp"}}
+    assert [c["resultado"] for c in inf.clientes] == ["creado", "no soportado"]
+    async with db.fabrica()() as s:
+        cli = (await s.execute(select(Cliente))).scalar_one()
+    assert cli.tipo == "transmission" and cli.url == "http://torrent.lan:9091/transmission/rpc"
+    assert cli.ajustes["categorias"] == {"pelicula": {"etiqueta": "radarr", "carpeta": "/downloads/radarr"}}
+    assert cli.ajustes["mapeo_rutas"] == {"remota": "/downloads", "local": str(stack["plex"]) + "/downloads"}
     assert stat.S_IMODE(os.stat(sec_path).st_mode) == 0o600
 
     # Seerr: javucio → javi (admin), ana (usuario); 2 peticiones.
@@ -248,7 +265,8 @@ async def test_importacion_completa_e_idempotente(stack, cat):
     async with db.fabrica()() as s:
         ds = {d.hash: d for d in (await s.execute(select(Descarga))).scalars()}
     assert set(ds) == {"aaaa", "cccc"}
-    assert ds["aaaa"].etiqueta == "radarr" and ds["aaaa"].carpeta == "/volume1/plex/downloads/radarr"
+    assert ds["aaaa"].etiqueta == "radarr" and ds["aaaa"].carpeta == "/downloads/radarr"
+    assert ds["aaaa"].cliente_id == cli.id
     assert ds["cccc"].episodio_id == eps[(1, 2)].id and ds["cccc"].estado == "descargando"
 
     # Segunda pasada: nada nuevo y sin volver a pedir fichas a TMDB.

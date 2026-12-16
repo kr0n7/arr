@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ecoarr import db, secretos
 from ecoarr.indexadores import servicio
 from ecoarr.jobs.cola import Contexto
-from ecoarr.models import Ajuste, Alias, Descarga, Fichero, Indexador, Llamada, Obra, Peticion, Presupuesto, Release
+from ecoarr.models import Ajuste, Alias, Cliente, Descarga, Fichero, Indexador, Llamada, Obra, Peticion, Presupuesto, Release
 from ecoarr.models.sistema import Trabajo
 
 UA = "Prowlarr/2.0.0.0 (alpine 3.22.0)"
@@ -58,12 +58,15 @@ def red(monkeypatch):
         r = Red(nombre, carpeta)
         monkeypatch.setattr(servicio, "TRANSPORTE", httpx.MockTransport(r))
         monkeypatch.setattr(secretos, "_cache", {
-            "hdolimpo": {"token": "T"}, "transmission": {"url": "http://nas:9091/transmission/rpc"}})
+            "hdolimpo": {"token": "T"}, "transmission": {"usuario": "u", "password": "p"}})
         return r
     return montar
 
 
-async def _datos(s, raiz=None):
+async def _datos(s, raiz=None, carpeta="/volume1/plex/downloads"):
+    s.add(Cliente(nombre="Transmission", tipo="transmission", url="http://nas:9091/transmission/rpc",
+                  secreto_ref="transmission", ajustes={"carpeta": carpeta, "categorias": {
+                      "pelicula": {"etiqueta": "radarr", "carpeta": carpeta + "/radarr"}}}))
     obra = Obra(tmdb_id=27205, tipo="pelicula", titulo="Origen", titulo_original="Inception", anio=2010, raiz=raiz)
     obra.alias = [Alias(titulo="Origen", titulo_normalizado="origen", idioma="es", origen="tmdb_titulo"),
                   Alias(titulo="Inception", titulo_normalizado="inception", idioma="en", origen="tmdb_original")]
@@ -182,9 +185,7 @@ async def test_torrent_duplicado_es_ajeno_y_nunca_se_quita(sesion, monkeypatch, 
     r = RedDuplicado(nombre, carpeta=str(disney))
     monkeypatch.setattr(servicio, "TRANSPORTE", httpx.MockTransport(r))
     monkeypatch.setattr(secretos, "_cache", {"hdolimpo": {"token": "T"}})
-    obra_id, idx_id, p_id = await _datos(sesion, raiz=str(tmp_path / "Peliculas"))
-    sesion.add(Ajuste(clave="descargas.carpeta", valor=str(tmp_path / "downloads")))
-    await sesion.commit()
+    obra_id, idx_id, p_id = await _datos(sesion, raiz=str(tmp_path / "Peliculas"), carpeta=str(tmp_path / "downloads"))
     await procesar(_ctx("peticiones.procesar"), {"peticion_id": p_id})
     sesion.expire_all()
     d = (await sesion.execute(select(Descarga))).scalar_one()
@@ -216,7 +217,8 @@ async def test_peticion_de_episodios_sueltos_solo_busca_esos(sesion, red):
     sesion.add(obra)
     idx = Indexador(nombre="HD-Olimpo", tipo="hdolimpo", url_base="https://hd-olimpo.club/", secreto_ref="hdolimpo")
     idx.presupuestos = [Presupuesto(ventana_segundos=86400, max_consultas=300, max_grabs=10, intervalo_min_segundos=0)]
-    sesion.add_all([idx, Ajuste(clave="indexadores.prowlarr_user_agent", valor=UA)])
+    sesion.add_all([idx, Ajuste(clave="indexadores.prowlarr_user_agent", valor=UA),
+                    Cliente(nombre="Transmission", tipo="transmission", url="http://nas:9091/transmission/rpc")])
     await sesion.flush()
     t = Temporada(obra_id=obra.id, numero=1)
     sesion.add(t)
@@ -249,7 +251,8 @@ async def test_serie_con_mapa_busca_y_casa_con_la_temporada_oficial(sesion, red)
     sesion.add(obra)
     idx = Indexador(nombre="HD-Olimpo", tipo="hdolimpo", url_base="https://hd-olimpo.club/", secreto_ref="hdolimpo")
     idx.presupuestos = [Presupuesto(ventana_segundos=86400, max_consultas=300, max_grabs=10, intervalo_min_segundos=0)]
-    sesion.add_all([idx, Ajuste(clave="indexadores.prowlarr_user_agent", valor=UA)])
+    sesion.add_all([idx, Ajuste(clave="indexadores.prowlarr_user_agent", valor=UA),
+                    Cliente(nombre="Transmission", tipo="transmission", url="http://nas:9091/transmission/rpc")])
     await sesion.flush()
     t = Temporada(obra_id=obra.id, numero=1)
     sesion.add(t)

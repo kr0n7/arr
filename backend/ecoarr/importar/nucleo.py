@@ -37,17 +37,16 @@ from ecoarr.descargas.importacion import dentro_de, ficheros_video
 from ecoarr.descargas.trabajos import calidad_de
 from ecoarr.indexadores.gobernador import PRESUPUESTO_DEFECTO
 from ecoarr.models.peticiones import ESTADOS_ACTIVOS
+from ecoarr.descargas import clientes as clientes_desc
+from ecoarr.descargas.cliente import ErrorCliente
 from ecoarr.models import (
-    Descarga, Episodio, Fichero, Indexador, Obra, Peticion, PeticionTemporada, Presupuesto, Temporada, Usuario,
+    Cliente, Descarga, Episodio, Fichero, Indexador, Obra, Peticion, PeticionTemporada, Presupuesto, Temporada, Usuario,
 )
 
 from . import fuentes as f
 
 log = logging.getLogger(__name__)
 
-RAICES_CONOCIDAS = (
-    "/volume1/plex/Peliculas", "/volume1/plex/Anime/Peliculas", "/volume1/plex/Series", "/volume1/plex/Anime/Series",
-)
 RE_TMDB_CARPETA = re.compile(r"(?i)[\[{]tmdb(?:id)?-(\d+)[\]}]")
 
 # definitionFile de Prowlarr -> (tipo Eco ARR, sección de secretos, {clave secreto: campo Prowlarr}, url por defecto)
@@ -69,7 +68,8 @@ class Opciones:
     prowlarr: Path | None = None
     seerr: Path | None = None
     simular: bool = False
-    rutas: list[tuple[str, str]] = field(default_factory=lambda: [("/data", "/volume1/plex")])
+    # Mapeo de rutas de Sonarr/Radarr -> rutas de este contenedor (p. ej. [("/data", "/media")]).
+    rutas: list[tuple[str, str]] = field(default_factory=list)
     comprobar_disco: bool = True
     secretos_salida: Path | None = None
     credenciales_salida: Path | None = None
@@ -97,6 +97,7 @@ class Informe:
     episodios_sin_casar: list[dict] = field(default_factory=list)
     ausentes: list[str] = field(default_factory=list)
     indexadores: list[dict] = field(default_factory=list)
+    clientes: list[dict] = field(default_factory=list)
     secretos: list[str] = field(default_factory=list)  # claves escritas, nunca valores
     usuarios: list[dict] = field(default_factory=list)
     peticiones: dict = field(default_factory=lambda: {"leidas": 0, "nuevas": 0, "existentes": 0, "sin_obra": 0, "corregidas": 0})
@@ -108,7 +109,7 @@ class Informe:
 
 
 def mapear(ruta: str, rutas: list[tuple[str, str]]) -> str:
-    """Ruta de Sonarr/Radarr (/data/...) -> ruta del NAS/contenedor (/volume1/plex/...)."""
+    """Ruta de Sonarr/Radarr (p. ej. /data/...) -> ruta de este contenedor (p. ej. /media/...)."""
     for remota, local in rutas:
         remota = remota.rstrip("/")
         if ruta == remota or ruta.startswith(remota + "/"):
@@ -131,16 +132,23 @@ class Importador:
         self._obra_peli: dict[int, int] = {}  # radarr id -> obra
         self._usuarios: dict[int, int] = {}  # seerr id -> acceso.usuario.id
         self._refrescadas: set[int] = set()
+        self._raices: list[str] = []
 
     # ---------------- orquestación ----------------
     async def ejecutar(self) -> Informe:
         op = self.op
+        self._raices = [r for r in (await ajustes_app.leer(self.s, "importacion.raices") or {}).values() if r]
+        for origen, ruta in (("sonarr", op.sonarr), ("radarr", op.radarr)):
+            if ruta:
+                await self.clientes(*f.leer_clientes(ruta, origen))
         if op.radarr:
             await self.peliculas(f.leer_radarr(op.radarr))
         if op.sonarr:
             await self.series(f.leer_sonarr(op.sonarr))
         for raiz in op.escanear_peliculas:
-            await self.escanear(raiz)
+            raiz = raiz or (await ajustes_app.leer(self.s, "importacion.raices") or {}).get("pelicula")
+            if raiz:
+                await self.escanear(raiz)
         desde = datetime.now(timezone.utc) - timedelta(days=op.dias_grabs)
         if op.radarr and op.dias_grabs > 0:
             await self.adoptar(f.leer_grabs(op.radarr, "radarr", desde))
@@ -183,7 +191,7 @@ class Importador:
         raiz = str(PurePosixPath(mapear(ruta_obra, self.op.rutas)).parent)
         if fila.raiz is None:
             fila.raiz = raiz
-        if not any(dentro_de(raiz, r) for r in RAICES_CONOCIDAS):
+        if self._raices and not any(dentro_de(raiz, r) for r in self._raices):
             self.inf.avisos.append(f"{fila.titulo}: raíz no esperada {raiz}")
 
     def _no_casada(self, origen: str, titulo: str, ruta: str, motivo: str, **extra) -> None:
@@ -446,7 +454,12 @@ class Importador:
 
     # ---------------- descargas en curso ----------------
     async def adoptar(self, grabs: list[f.GrabArr]) -> None:
-        categorias = await ajustes_app.leer(self.s, "descargas.categorias") or {}
+        try:
+            cli = await clientes_desc.por_defecto(self.s)
+        except ErrorCliente:
+            self.inf.avisos.append("Sin cliente de descargas activo: no se adoptan las descargas en curso")
+            return
+        conf = clientes_desc.ajustes_de(cli)
         for g in grabs:
             if (await self.s.execute(select(Descarga.id).where(Descarga.hash == g.hash))).scalar_one_or_none():
                 continue
@@ -458,12 +471,58 @@ class Importador:
                 tipo = "serie"
             if obra_id is None:
                 continue
-            cat = categorias.get(tipo) or {}
+            carpeta, etiqueta = conf.categoria(tipo)
             self.s.add(Descarga(hash=g.hash, obra_id=obra_id, episodio_id=ep_id, nombre=g.titulo[:1000],
-                                estado="descargando", carpeta=cat.get("carpeta"), etiqueta=cat.get("etiqueta"),
+                                estado="descargando", carpeta=carpeta, etiqueta=etiqueta, cliente_id=cli.id,
                                 propia=False))
             await self.s.flush()
             self.inf.descargas_adoptadas.append({"hash": g.hash, "nombre": g.titulo})
+
+    # ---------------- clientes de descarga ----------------
+    async def clientes(self, lista: list[f.ClienteArr], mapeos: list[f.MapeoArr]) -> None:
+        """Da de alta los clientes Transmission/qBittorrent de Sonarr/Radarr (uno por URL). La
+        etiqueta y la carpeta de Sonarr van a «serie», las de Radarr a «pelicula»."""
+        tipo_obra = {"sonarr": "serie", "radarr": "pelicula"}
+        for ca in lista:
+            tipo = {"Transmission": "transmission", "QBittorrent": "qbittorrent"}.get(ca.implementacion)
+            if tipo is None:
+                self.inf.clientes.append({"nombre": ca.nombre, "resultado": "no soportado", "tipo": ca.implementacion})
+                continue
+            fila = (await self.s.execute(select(Cliente).where(Cliente.url == ca.url))).scalar_one_or_none()
+            nueva = fila is None
+            if nueva:
+                nombre = ca.nombre
+                if (await self.s.execute(select(Cliente.id).where(Cliente.nombre == nombre))).scalar_one_or_none():
+                    nombre = f"{ca.nombre} ({ca.origen})"
+                seccion = "cliente_" + re.sub(r"[^a-z0-9]+", "_", nombre.lower()).strip("_")
+                fila = Cliente(nombre=nombre, tipo=tipo, url=ca.url, secreto_ref=seccion, ajustes={},
+                               prioridad=ca.prioridad, activo=ca.activo)
+                self.s.add(fila)
+            if fila.secreto_ref and (ca.usuario or ca.password):
+                dest = self._secretos.setdefault(fila.secreto_ref, {})
+                if ca.usuario:
+                    dest.setdefault("usuario", ca.usuario)
+                if ca.password:
+                    dest.setdefault("password", ca.password)
+            aj = dict(fila.ajustes or {})
+            cats = dict(aj.get("categorias") or {})
+            if (ca.categoria or ca.carpeta) and tipo_obra[ca.origen] not in cats:
+                cat = {k: v for k, v in (("etiqueta", ca.categoria), ("carpeta", ca.carpeta)) if v}
+                cats[tipo_obra[ca.origen]] = cat
+            if cats:
+                aj["categorias"] = cats
+            host = re.sub(r"^https?://([^:/]+).*$", r"\1", ca.url)
+            for m in mapeos:
+                if m.host == host and "mapeo_rutas" not in aj:
+                    aj["mapeo_rutas"] = {"remota": m.remota, "local": mapear(m.local, self.op.rutas)}
+            fila.ajustes = aj
+            await self.s.flush()
+            self.inf.clientes.append({"nombre": fila.nombre, "resultado": "creado" if nueva else "actualizado",
+                                      "id": fila.id, "tipo": tipo, "url": ca.url})
+        if not mapeos and lista:
+            self.inf.avisos.append("Clientes de descarga importados sin mapeo de rutas: revisa en la GUI que la "
+                                   "ruta que ve el cliente coincida con la de este contenedor")
+        self.inf.secretos = [f"{sec}.{k}" for sec, d in self._secretos.items() for k in d]
 
     # ---------------- Prowlarr ----------------
     async def indexadores(self, lista: list[f.IndexadorProwlarr]) -> None:
@@ -522,7 +581,7 @@ class Importador:
         if not self._secretos:
             return
         if self.op.secretos_salida is None:
-            self.inf.avisos.append("Credenciales de Prowlarr leídas pero sin --secretos-salida: no se guardan")
+            self.inf.avisos.append("Credenciales leídas pero sin --secretos-salida: no se guardan")
             return
         añadidas = fusionar_secretos(self.op.secretos_salida, self._secretos)
         self.inf.secretos = añadidas
@@ -654,6 +713,8 @@ def resumen(inf: Informe) -> str:
     l.append(f"Ficheros: {fi['nuevos']} nuevos, {fi['existentes']} ya estaban, {fi['ausentes_en_disco']} no están "
              f"en disco; episodios casados {fi['episodio_casado']}, sin casar {fi['episodio_sin_casar']}, "
              f"multiepisodio {fi['multiepisodio']}, recasados {fi['recasados']}")
+    for c in inf.clientes:
+        l.append(f"Cliente de descargas {c['nombre']}: {c['resultado']}" + (f" ({c['url']})" if c.get("url") else ""))
     for ix in inf.indexadores:
         l.append(f"Indexador {ix['nombre']}: {ix['resultado']}" + (f" ({ix['limites']})" if ix.get("limites") else ""))
     if inf.secretos:

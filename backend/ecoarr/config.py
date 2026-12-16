@@ -15,11 +15,6 @@ class Ajustes(BaseSettings):
     web_dir: str = "/app/web"
     datos: str = "/data"
 
-    # Transmission del NAS (paquete DSM). La contraseña va solo en secretos ([transmission] password);
-    # [transmission] url/usuario en secretos, si existen, mandan sobre estos valores.
-    transmission_url: str = "http://192.168.1.100:9091/transmission/rpc"
-    transmission_usuario: str | None = "javucio"
-
     sesion_dias: int = 30
     login_max_fallos: int = 5
     login_ventana_min: int = 15

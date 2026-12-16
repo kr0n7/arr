@@ -216,7 +216,7 @@
 								{#if descarga.eta_segundos}· quedan {duracion(descarga.eta_segundos)}{/if}
 							</span>
 						</div>
-						<div class="tenue pequeno">Transmission · {descarga.estado}</div>
+						<div class="tenue pequeno">Cliente de descarga · {descarga.estado}</div>
 					</div>
 				{/if}
 				{#if eventos.length}

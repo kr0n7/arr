@@ -244,3 +244,63 @@ export interface PresupuestoUso {
 	usado_grabs: number;
 	libre_desde: string | null;
 }
+
+export type TipoClienteDescarga = 'transmission' | 'qbittorrent';
+export type TipoObraCarpeta = 'pelicula' | 'serie';
+
+export interface AjustesClienteDescarga {
+	usuario?: string | null;
+	carpeta?: string | null;
+	categorias?: Partial<Record<TipoObraCarpeta, { carpeta?: string | null; etiqueta?: string | null }>>;
+	mapeo_rutas?: { remota: string; local: string } | null;
+}
+
+export interface ClienteDescarga {
+	id: number;
+	nombre: string;
+	tipo: TipoClienteDescarga;
+	url: string;
+	secreto_ref: string | null;
+	secreto_presente: boolean;
+	ajustes: AjustesClienteDescarga;
+	prioridad: number;
+	activo: boolean;
+}
+
+export interface NuevoClienteDescarga {
+	nombre: string;
+	tipo: TipoClienteDescarga;
+	url: string;
+	secreto_ref: string | null;
+	ajustes: AjustesClienteDescarga;
+	prioridad: number;
+	activo: boolean;
+}
+
+export interface TipoCliente {
+	tipo: TipoClienteDescarga;
+	nombre: string;
+	url_ejemplo: string;
+	claves: string[];
+	secreto_ref: string;
+	secreto_presente: boolean;
+}
+
+export interface PruebaCliente {
+	ok: boolean;
+	version: string | null;
+	detalle: string | null;
+}
+
+export interface Ajuste {
+	clave: string;
+	valor: unknown;
+}
+
+/** importacion.raices: carpetas de la biblioteca vistas desde el contenedor. */
+export interface Raices {
+	pelicula: string;
+	serie: string;
+	anime_pelicula?: string | null;
+	anime_serie?: string | null;
+}
