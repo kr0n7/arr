@@ -35,16 +35,29 @@ Como `ecoarr` (no root): Postgres autentica por usuario del sistema (peer). Requ
 | `--usuario A=B` | — | Renombra un usuario de Seerr; si `B` ya existe en Eco ARR se reutiliza (no cambia su contraseña) |
 | `--dias-grabs N` | `30` | Adopta grabs de los últimos N días sin importar (0 = ninguno) |
 | `--escanear-peliculas [RAIZ]` | — (sin valor: `/volume1/plex/Peliculas`) | Recorre la raíz con subcarpetas (`Peliculas/Disney/…`) y registra las películas que Radarr no conoce. Repetible |
+| `--refrescar-tmdb` | no | Vuelve a pedir a TMDB las series ya importadas (recalcula el mapa de temporadas) |
 | `--informe` | — | Informe completo en JSON |
 
 ## Qué importa
 
 - **Radarr** (`Movies` + `MovieMetadata` + `MovieFiles`): una obra por película. TMDB: si la carpeta tiene `{tmdb-N}` manda la carpeta; si no, el `TmdbId` de Radarr. Vigilancia, raíz (carpeta padre: `Peliculas` o `Anime/Peliculas`) y fichero con calidad, idiomas de audio/subs y duración del MediaInfo; tamaño, dispositivo e inodo se leen del disco.
-- **Sonarr** (`Series` + `Episodes` + `EpisodeFiles`): TMDB por carpeta `{tmdb-N}` > `/find` de TMDB con el `tvdb_id` > `TmdbId` de Sonarr > `/find` con IMDb. Temporadas y episodios se rehacen desde TMDB. Cada fichero se casa por temporada+episodio y, si no, por número absoluto (anime con temporadas TVDB distintas). Lo que no casa se importa sin episodio y sale en el informe. Vigilancia de serie, temporadas y episodios.
-- **Películas en disco fuera de Radarr** (`--escanear-peliculas`): cualquier vídeo bajo la raíz, a cualquier profundidad, que no esté ya registrado. TMDB por `{tmdb-N}`/`[tmdbid-N]` en carpeta o nombre; si no, búsqueda en TMDB por título y año del nombre de la carpeta (o del fichero si está suelto en la raíz), aceptando solo año exacto y título con similitud ≥ 0,9. Sin año o sin coincidencia clara va al informe, no se adivina. La raíz de la obra es la carpeta padre (p. ej. `Peliculas/Disney`) y se crea sin vigilar.
+- **Sonarr** (`Series` + `Episodes` + `EpisodeFiles`): TMDB por carpeta `{tmdb-N}` > `/find` de TMDB con el `tvdb_id` > `TmdbId` de Sonarr > `/find` con IMDb. Temporadas y episodios se rehacen desde TMDB. Sonarr numera como TVDB, así que cada fichero se casa por: mapa de temporadas oficiales de la obra (TVDB o grupo «Seasons» de TMDB) → temporada+episodio si la fecha de emisión cuadra → fecha de emisión (series de cortos como Looney Tunes o La Pantera Rosa; si hay varios el mismo día, por orden) → temporada+episodio → absoluto de Sonarr. Lo que no casa se importa sin episodio y sale en el informe. Vigilancia de serie, temporadas y episodios.
+- **Películas en disco fuera de Radarr** (`--escanear-peliculas`): cualquier vídeo bajo la raíz, a cualquier profundidad, que no esté ya registrado. TMDB por `{tmdb-N}`/`[tmdbid-N]` en carpeta o nombre; si no, búsqueda en TMDB por título y año del nombre de la carpeta (o del fichero si está suelto en la raíz), aceptando año ±1 (prefiere el exacto) y título con similitud ≥ 0,9. Se prueban la carpeta y el nombre del fichero, así que vale tanto `Ghibli/Cuentos de Terramar (2006)/x.mkv` como `Ghibli/Cuentos de Terramar (2006).mkv`. Sin año solo casa si el título coincide exactamente con uno y solo uno de los 5 primeros resultados, y sale en «casadas sin año, revisar». Lo demás va al informe, no se adivina. La raíz de la obra es la carpeta padre (p. ej. `Peliculas/Disney`) y se crea sin vigilar.
 - **Historial de Sonarr/Radarr**: grabs sin importar ni fallar de los últimos N días → `descargas.descarga` en `descargando` con `propia = false`: Eco ARR la sigue pero nunca la quita de Transmission ni borra sus datos. Si el torrent ya no está, el seguimiento la marca `fallida`.
 - **Prowlarr**: indexadores Cardigann `hdolimpo-api` y `puntotorrent` → tipos `hdolimpo` y `puntotorrent`, perfil de huella `automatismo`, prioridad, activo, límites (`queryLimit`/`grabLimit` por día u hora; sin límite → 300/10 al día) y `seedRatio` → `ajustes.seed_ratio`. Las credenciales (`apikey`, `username`, `password`) van a `[hdolimpo] token` y `[puntotorrent] usuario/password` del fichero de secretos, nunca a la base ni a la salida. El resto de indexadores se listan como «no soportado».
 - **Seerr** (`user`, `media`, `media_request`, `season_request`; sin 4K): usuarios (admin si es el id 1 o tiene el permiso ADMIN) con contraseña aleatoria, y peticiones con su estado (pendiente, aprobada, rechazada, fallida, disponible), fecha, quién aprobó y temporadas pedidas. Si la obra no está, se crea desde TMDB.
+
+## Reprocesar lo que no casó
+
+Repetir la misma orden: los ficheros ya registrados se vuelven a casar con las reglas actuales (sin episodio o con uno distinto: cuentan como «recasados»), y los vídeos de disco no reconocidos se vuelven a buscar. Con `--refrescar-tmdb` además se recalcula el mapa de temporadas de cada serie (útil si se añade la clave de TVDB).
+
+```bash
+docker exec ecoarr s6-setuidgid ecoarr python -m ecoarr.importar \
+  --sonarr /importar/sonarr/sonarr.db --escanear-peliculas --refrescar-tmdb --dias-grabs 0 \
+  --simular --informe /data/importacion/reproceso.json
+```
+
+Sin `--simular` para aplicarlo. Sin `--radarr`, `--prowlarr` ni `--seerr` no toca nada de eso.
 
 ## Idempotencia
 

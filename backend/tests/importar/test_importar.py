@@ -109,8 +109,8 @@ def stack(tmp_path):
         ("INSERT INTO Episodes VALUES (?,?,?,?,?,?,?)", [
             (1, 1, 1, 1, 1, 1, 1),   # casa por S/E
             (2, 1, 1, 2, 2, 0, 0),   # no vigilado en Sonarr
-            (3, 1, 2, 1, 4, 1, 2),   # temporada TVDB 2 → casa por absoluto 4
-            (4, 1, 3, 1, 99, 1, 3),  # no existe en TMDB
+            (3, 1, 2, 1, 4, 1, 2),   # temporada oficial 2 → mapa de temporadas (grupo «Seasons»): TMDB S1E3
+            (4, 1, 4, 1, 99, 1, 3),  # no existe en TMDB ni en el mapa
         ]),
         ("INSERT INTO EpisodeFiles VALUES (?,?,?,?,?,?,?)", [
             (1, 1, 1, "Season 01/S01E01.mkv", 1, q, mi),
@@ -213,10 +213,10 @@ async def test_importacion_completa_e_idempotente(stack, cat):
         ficheros = {fi.ruta.rsplit("/", 1)[1]: fi for fi in (await s.execute(
             select(Fichero).where(Fichero.obra_id == serie.id))).scalars()}
         assert ficheros["S01E01.mkv"].episodio_id == eps[(1, 1)].id
-        assert ficheros["S02E01.mkv"].episodio_id == eps[(1, 4)].id  # por absoluto
+        assert ficheros["S02E01.mkv"].episodio_id == eps[(1, 3)].id  # por mapa, no por el absoluto de Sonarr
         assert ficheros["S03E01.mkv"].episodio_id is None
     assert inf.ficheros["episodio_casado"] == 2 and inf.ficheros["episodio_sin_casar"] == 1
-    assert inf.episodios_sin_casar[0]["sonarr"] == ["S03E01"]
+    assert inf.episodios_sin_casar[0]["sonarr"] == ["S04E01"]
 
     # Prowlarr: 2 Cardigann creados con sus límites; el Newznab no.
     async with db.fabrica()() as s:
@@ -346,3 +346,84 @@ async def test_escanear_peliculas_en_subcarpetas(tmp_path, cat):
     async with db.fabrica()() as s:  # idempotente
         inf2 = await Importador(s, cat, op).ejecutar()
     assert inf2.disco["reconocidos"] == 0 and await _contar(Fichero) == 1
+
+
+class TMDBCortos(TMDB):
+    """Serie de cortos: TVDB numera por año de emisión, TMDB de otra forma."""
+
+    def __call__(self, request):
+        ruta = request.url.path.removeprefix("/3")
+        if ruta == "/find/72497":
+            return httpx.Response(200, json={"movie_results": [], "tv_results": [{"id": 1000, "name": "x"}]})
+        if ruta == "/tv/1000/season/0":
+            self.llamadas.append(request)
+            return httpx.Response(200, json={"season_number": 0, "episodes": []})
+        if ruta == "/tv/1000/season/1":
+            self.llamadas.append(request)
+            fechas = ["1940-07-27", "1941-03-01", "1941-03-01", "1942-05-05"]
+            return httpx.Response(200, json={"season_number": 1, "episodes": [
+                {"season_number": 1, "episode_number": i + 1, "name": f"C{i + 1}", "air_date": d}
+                for i, d in enumerate(fechas)]})
+        return super().__call__(request)
+
+
+async def test_episodios_por_fecha_de_emision(tmp_path):
+    plex = tmp_path / "plex"
+    for n in ("a", "b", "c", "d"):
+        _video(plex, f"Series/Cortos/{n}.mkv")
+    sonarr = tmp_path / "sonarr.db"
+    _sqlite(sonarr, """
+        CREATE TABLE Series (Id INTEGER PRIMARY KEY, TvdbId INTEGER, TmdbId INTEGER, ImdbId TEXT, Title TEXT,
+                             Year INTEGER, Path TEXT, Monitored INTEGER, SeriesType INTEGER, Seasons TEXT);
+        CREATE TABLE Episodes (Id INTEGER PRIMARY KEY, SeriesId INTEGER, SeasonNumber INTEGER, EpisodeNumber INTEGER,
+                               AbsoluteEpisodeNumber INTEGER, Monitored INTEGER, EpisodeFileId INTEGER, AirDate TEXT);
+        CREATE TABLE EpisodeFiles (Id INTEGER PRIMARY KEY, SeriesId INTEGER, SeasonNumber INTEGER,
+                                   RelativePath TEXT, Size INTEGER, Quality TEXT, MediaInfo TEXT);
+    """, [
+        ("INSERT INTO Series VALUES (?,?,?,?,?,?,?,?,?,?)",
+         [(1, 72497, 0, None, "Cortos", 1940, "/data/Series/Cortos", 1, 0, "[]")]),
+        ("INSERT INTO Episodes VALUES (?,?,?,?,?,?,?,?)", [
+            (1, 1, 1940, 1, None, 1, 1, "1940-07-27"),
+            (2, 1, 1941, 1, None, 1, 2, "1941-03-01"),  # dos cortos el mismo día: por orden
+            (3, 1, 1941, 2, None, 1, 3, "1941-03-01"),
+            (4, 1, 1, 1, None, 1, 4, "1942-05-05"),     # S01E01 existe en TMDB pero la fecha no cuadra
+        ]),
+        ("INSERT INTO EpisodeFiles VALUES (?,?,?,?,?,?,?)",
+         [(i, 1, 0, f"{n}.mkv", 1, None, None) for i, n in enumerate("abcd", 1)]),
+    ])
+    falso = TMDBCortos()
+    c = Catalogo(ClienteTMDB("tok", cliente=httpx.AsyncClient(base_url=URL_BASE, transport=httpx.MockTransport(falso)),
+                             por_segundo=1000), AliasEnMemoria())
+    async with db.fabrica()() as s:
+        inf = await Importador(s, c, Opciones(sonarr=sonarr, rutas=[("/data", str(plex))], dias_grabs=0)).ejecutar()
+    assert inf.ficheros["episodio_casado"] == 4, (inf.no_casadas, inf.ficheros, inf.ausentes)
+    async with db.fabrica()() as s:
+        filas = (await s.execute(select(Fichero.ruta, Episodio.numero).join(Episodio, Fichero.episodio_id == Episodio.id)
+                                 )).all()
+    assert {r.rsplit("/", 1)[1]: n for r, n in filas} == {"a.mkv": 1, "b.mkv": 2, "c.mkv": 3, "d.mkv": 4}
+
+
+async def test_reimportar_casa_los_que_quedaron_sin_episodio(stack, cat):
+    async with db.fabrica()() as s:
+        await Importador(s, cat, _opciones(stack, seerr=None, prowlarr=None)).ejecutar()
+        await s.execute(Fichero.__table__.update().values(episodio_id=None))
+        await s.commit()
+    async with db.fabrica()() as s:
+        inf = await Importador(s, cat, _opciones(stack, seerr=None, prowlarr=None)).ejecutar()
+    assert inf.ficheros["episodio_casado"] == 2 and inf.ficheros["recasados"] == 2
+    async with db.fabrica()() as s:
+        n = (await s.execute(select(func.count()).select_from(Fichero).where(Fichero.episodio_id.is_not(None))
+                             )).scalar_one()
+    assert n == 2
+
+
+async def test_escanear_suelta_en_coleccion_y_sin_anio(tmp_path, cat):
+    pelis = tmp_path / "Peliculas"
+    _grande(pelis / "Sagas" / "El señor de los anillos La comunidad del anillo (2001) 1080p.mkv")
+    _grande(pelis / "Disney" / "Ignota" / "x.mkv")
+    async with db.fabrica()() as s:
+        inf = await Importador(s, cat, Opciones(escanear_peliculas=[str(pelis)])).ejecutar()
+    assert inf.disco["reconocidos"] == 1 and inf.no_reconocidos[0].endswith("Ignota/x.mkv")
+    async with db.fabrica()() as s:
+        obra = (await s.execute(select(Obra))).scalar_one()
+    assert obra.tmdb_id == 120 and obra.raiz == str(pelis / "Sagas")
