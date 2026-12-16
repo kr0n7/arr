@@ -26,12 +26,11 @@ Gasto de presupuesto: HD-Olimpo 1 consulta por `tmdbId` (+ temporada). Indexador
 
 La definición va en `indexador.ajustes.plantilla` (JSON, se valida con `fabrica.validar_plantilla` para el formulario de la web). Es un subconjunto de las definiciones Cardigann de Prowlarr: login, búsqueda (ruta, parámetros en orden, categorías), selector de filas y selector CSS de cada campo (`titulo`, `descarga`, `detalles`, `tamano`, `seeders`, `leechers`, `grabs`, `fecha`, `categoria`), casos para freeleech y ritmo (`rss`, `cache_minutos`). Plantillas listas en `indexadores/plantillas.py`: `PUNTOTORRENT` y `UNIONFANSUB`.
 
-Alta de UnionFansub (cuando des el OK a la primera prueba):
+Alta de UnionFansub: tipo propio `unionfansub` (usa la plantilla `UNIONFANSUB`, no hace falta `ajustes.plantilla`). Desde la web: Cuenta → Indexadores → Añadir → UnionFansub, que ya propone perfil `ecoarr` y 30 consultas / 5 descargas al día. Por API:
 
 ```json
-{"nombre": "UnionFansub", "tipo": "manual", "url_base": "https://torrent.unionfansub.com/",
- "perfil_huella": "ecoarr", "secreto_ref": "unionfansub",
- "ajustes": {"plantilla": "<UNIONFANSUB.model_dump()>"}}
+{"nombre": "UnionFansub", "tipo": "unionfansub", "url_base": "https://torrent.unionfansub.com/",
+ "perfil_huella": "ecoarr", "secreto_ref": "unionfansub"}
 ```
 ```toml
 [unionfansub]
@@ -40,6 +39,16 @@ password = "..."
 ```
 
 Prueba real (15-12-2026, desde la NAS, una vez, con OK de Javi): 3 peticiones HTTP/2 con la huella EcoARR. Login por formulario OK (302 → 200), `div#statusbar` presente, 25 filas de 12 columnas leídas con los selectores de la plantilla; la fecha llega como edad relativa («4h57m») y el tamaño con coma decimal, ambos ya soportados. El fansub (`span`) falta solo en la categoría 10 (música). La descarga es `download.php?torrent=<id>&aviso=1`, sin passkey. El botón «Probar» (`indexadores.probar`) repite ese patrón: login + 1 búsqueda vacía.
+
+## Numeración oficial (series con mapa de temporadas)
+
+La base de datos y las peticiones van en numeración TMDB; los trackers publican con la oficial. En series con `mapa_temporadas` (boticaria, One Piece, Detective Conan…), `indexadores/numeracion_obra.py`:
+
+- **Consulta**: los episodios pendientes se agrupan por temporada oficial y se busca esa (HD-Olimpo `seasonNumber=3` para TMDB S01E49-60 de la boticaria).
+- **Decisión**: el release se pasa a TMDB antes de evaluarlo. «S03E06» (oficial), «S01E54» (TMDB) y el absoluto «- 54» casan con el mismo episodio; un pack «S03» equivale a sus episodios TMDB. «2nd Season - 06» se lee como temporada 2, no como absoluto 6.
+- **Guardado**: `release.parseo` queda en TMDB, con la numeración original en `_oficial`.
+- **Importación**: el fichero se casa en TMDB y se nombra en oficial (`Season 03/S03E06`, como Sonarr).
+- RSS hace la misma traducción. Sin mapa solo se traducen los absolutos.
 
 ## Secretos y ajustes nuevos
 

@@ -306,6 +306,7 @@ export const apiMock: Api & { marca: string } = {
 		return [
 			{ tipo: 'hdolimpo', nombre: 'HD-Olimpo (API UNIT3D)', url_base: 'https://hd-olimpo.club/', secreto_ref: 'hdolimpo', claves: ['token'], secreto_presente: true },
 			{ tipo: 'puntotorrent', nombre: 'PuntoTorrent (login web)', url_base: 'https://xbt.puntotorrent.com/', secreto_ref: 'puntotorrent', claves: ['usuario', 'password'], secreto_presente: true },
+			{ tipo: 'unionfansub', nombre: 'UnionFansub (login por formulario, bajo impacto)', url_base: 'https://torrent.unionfansub.com/', secreto_ref: 'unionfansub', claves: ['usuario', 'password'], secreto_presente: true, perfil_huella: 'ecoarr' as const, presupuesto: { ventana_segundos: 86400, max_consultas: 30, max_grabs: 5, intervalo_min_segundos: 30 } },
 			{ tipo: 'manual', nombre: 'Web con plantilla (ajustes.plantilla)', url_base: '', secreto_ref: null, claves: ['usuario', 'password'], secreto_presente: false }
 		];
 	},

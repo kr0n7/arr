@@ -174,3 +174,27 @@ def test_ruta_para_plex():
     assert ruta_para_plex("/volume1/plex", rutas) == "/data"
     assert ruta_para_plex("/volume1/plexotro/x", rutas) == "/volume1/plexotro/x"
     assert ruta_para_plex("/volume1/plex/Peliculas/X", None) == "/volume1/plex/Peliculas/X"
+
+
+def test_importar_serie_con_mapa_casa_en_tmdb_y_nombra_en_oficial(tmp_path):
+    """Boticaria: el fichero «S03E06» es el episodio TMDB S01E54 y se guarda como Season 03/S03E06."""
+    from ecoarr.catalogo.numeracion import MapaTemporadas
+    from ecoarr.catalogo.parser import parsear_release
+    from ecoarr.descargas.importacion import DestinoObra, importar
+    from ecoarr.indexadores.numeracion_obra import Numeracion
+
+    num = Numeracion.desde(MapaTemporadas.desde_texto("1: 1-24\n2: 25-48\n3: 49-"), [(1, n) for n in range(1, 61)])
+    descarga = tmp_path / "dl" / "Boticaria S03E06 1080p"
+    descarga.mkdir(parents=True)
+    with open(descarga / "Los diarios de la boticaria S03E06 1080p.mkv", "wb") as fh:
+        fh.truncate(60 * 1024**2)
+    destino = DestinoObra("serie", str(tmp_path / "Series"), "Los diarios de la boticaria", 2023, 220542,
+                          temporada=1, episodios=[54])
+
+    def parsear(nombre):
+        i = num.a_tmdb(parsear_release(nombre))
+        return i.temporadas, i.episodios
+
+    [h] = importar(descarga, destino, "WEBDL-1080p", parsear, oficial=num.oficial)
+    assert (h.temporada, h.episodio) == (1, 54)
+    assert h.destino.parent.name == "Season 03" and "S03E06" in h.destino.name

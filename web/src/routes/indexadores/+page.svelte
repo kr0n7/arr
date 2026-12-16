@@ -35,6 +35,13 @@
 		if (!t) return;
 		url = t.url_base;
 		secreto = t.secreto_ref ?? '';
+		if (t.perfil_huella) perfil = t.perfil_huella;
+		if (t.presupuesto) {
+			consultas = t.presupuesto.max_consultas ?? 0;
+			grabs = t.presupuesto.max_grabs ?? 0;
+			ventanaH = t.presupuesto.ventana_segundos / 3600;
+			intervalo = t.presupuesto.intervalo_min_segundos;
+		}
 		if (!nombre) nombre = t.nombre.split(' (')[0];
 	}
 

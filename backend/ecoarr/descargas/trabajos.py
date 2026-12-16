@@ -12,6 +12,7 @@ from ecoarr.catalogo import parsear_release
 from ecoarr.jobs import Contexto, ErrorDefinitivo, encolar, periodico, trabajo
 from ecoarr.models import Descarga, Episodio, Indexador, Fichero, Obra, Peticion, Release, Subtitulo, Temporada
 from ecoarr.secretos import secreto
+from ecoarr.indexadores.numeracion_obra import numeracion_de
 
 from . import plex
 from .importacion import (
@@ -151,11 +152,14 @@ async def _importar(s, d: Descarga, t, release: Release | None, mapeo: MapeoRuta
                           temporada, episodios, carpeta_existente(raiz, rutas))
     carpeta = mapeo.a_local(t.carpeta) / t.nombre
 
+    num = await numeracion_de(s, obra)
+
     def parsear(nombre: str):
-        info = parsear_release(nombre)
+        info = num.a_tmdb(parsear_release(nombre)) if obra.tipo == "serie" else parsear_release(nombre)
         return info.temporadas, info.episodios
 
-    hechos = importar(carpeta, destino, calidad_de(parseo), parsear, formatos)
+    hechos = importar(carpeta, destino, calidad_de(parseo), parsear, formatos,
+                      oficial=num.oficial if num.con_mapa else None)
     secciones = {}
     plex_cfg = await ajustes_app.leer(s, "plex")
     for h in hechos:
