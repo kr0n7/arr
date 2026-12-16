@@ -35,6 +35,9 @@ class Obra(ConId, Base):
     perfil_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("decision.perfil.id", ondelete="SET NULL"))
     orden_episodios: Mapped[str] = mapped_column(String(64), default="emision", server_default="emision")
     actualizado_tmdb: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Temporadas oficiales (TVDB / grupo TMDB / manual) ↔ absolutos TMDB.
+    # Formato: ecoarr.catalogo.numeracion.MapaTemporadas. Migración 0002_catalogo_mapa.
+    mapa_temporadas: Mapped[dict | None] = mapped_column(JSONB)
     creado: Mapped[datetime] = ahora_col()
     actualizado: Mapped[datetime] = ahora_col(onupdate=func.now())
 

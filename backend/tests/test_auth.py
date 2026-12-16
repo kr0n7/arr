@@ -154,3 +154,18 @@ async def test_usuario_desactivado_pierde_sesion(admin, usuario):
     usuario.cookies.clear()
     r = await usuario.post("/api/v1/auth/login", json={"usuario": "ana", "password": "secreto456"}, headers=CSRF)
     assert r.status_code == 401
+
+
+async def test_limite_por_usuario_aunque_cambie_la_ip(cliente, admin, sesion):
+    from datetime import UTC, datetime
+
+    from ecoarr.models import IntentoLogin
+
+    # 20 fallos desde IPs distintas: el tope por usuario bloquea aunque la IP actual esté limpia.
+    sesion.add_all(
+        IntentoLogin(usuario="javi", ip=f"10.0.0.{i}", ok=False, fecha=datetime.now(UTC)) for i in range(20)
+    )
+    await sesion.commit()
+    cliente.cookies.clear()
+    r = await cliente.post("/api/v1/auth/login", json={"usuario": "javi", "password": "secreto123"})
+    assert r.status_code == 429

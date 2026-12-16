@@ -75,7 +75,15 @@ async def login(datos: Login, request: Request, response: Response, s: AsyncSess
             )
         )
     ).scalar_one()
-    if fallos >= cfg.login_max_fallos:
+    # Tope adicional por usuario desde cualquier IP (la IP sola se puede rotar).
+    fallos_usuario = (
+        await s.execute(
+            select(func.count()).select_from(IntentoLogin).where(
+                IntentoLogin.usuario == datos.usuario, IntentoLogin.ok.is_(False), IntentoLogin.fecha > desde,
+            )
+        )
+    ).scalar_one()
+    if fallos >= cfg.login_max_fallos or fallos_usuario >= cfg.login_max_fallos * 4:
         raise ErrorApi(429, "demasiados intentos fallidos; espera unos minutos", cabeceras={"Retry-After": str(cfg.login_ventana_min * 60)})
     u = (await s.execute(select(Usuario).where(Usuario.usuario == datos.usuario))).scalar_one_or_none()
     ok = seg.verificar_password(u.password_hash if u else seg.HASH_FICTICIO, datos.password)

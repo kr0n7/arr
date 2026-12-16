@@ -1,14 +1,9 @@
-"""Normalización de títulos para búsqueda (sin tildes, minúsculas, sin puntuación).
-
-El hilo de catálogo puede sustituirla por una más completa; mantener la firma `normalizar(str) -> str`.
+"""Normalización de títulos para búsqueda. Delegada en el catálogo para que
+`GET /obras?q=` y `catalogo.alias.titulo_normalizado` usen la misma clave
+(sin tildes, minúsculas, sin puntuación, romanos a números, sin artículo inicial).
 """
-import re
-import unicodedata
-
-_NO_ALNUM = re.compile(r"[^0-9a-z]+")
+from ecoarr.catalogo.normalizar import normalizar as _normalizar
 
 
 def normalizar(texto: str) -> str:
-    t = unicodedata.normalize("NFKD", texto.casefold())
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    return _NO_ALNUM.sub(" ", t).strip()
+    return _normalizar(texto)

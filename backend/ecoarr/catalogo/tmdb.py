@@ -14,11 +14,13 @@ from typing import Any
 
 import httpx
 
+from ecoarr.errores import ErrorServicioExterno
+
 URL_BASE = "https://api.themoviedb.org/3"
 URL_IMAGENES = "https://image.tmdb.org/t/p"
 
 
-class ErrorTMDB(Exception):
+class ErrorTMDB(ErrorServicioExterno):
     def __init__(self, estado: int, mensaje: str):
         super().__init__(f"TMDB {estado}: {mensaje}")
         self.estado = estado
@@ -130,9 +132,9 @@ class ClienteTMDB:
             async with self._semaforo:
                 try:
                     r = await self._http.get(ruta, params=params, headers=self._cabeceras)
-                except httpx.TransportError:
+                except httpx.TransportError as e:
                     if intento == self._reintentos:
-                        raise
+                        raise ErrorTMDB(0, f"sin conexión: {e.__class__.__name__}") from e
                     await asyncio.sleep(espera)
                     espera *= 2
                     continue
@@ -190,6 +192,14 @@ class ClienteTMDB:
     async def buscar_externo(self, id_externo: str, fuente: str) -> dict:
         """fuente: 'imdb_id' | 'tvdb_id'. Para migrar desde Sonarr/Radarr."""
         return await self.get(f"/find/{id_externo}", external_source=fuente)
+
+
+def _fecha_iso(valor: str | None):
+    from datetime import date
+    try:
+        return date.fromisoformat(valor[:10]) if valor else None
+    except ValueError:
+        return None
 
 
 def url_imagen(ruta: str | None, tamano: str = "w500") -> str | None:

@@ -18,7 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ecoarr.models import catalogo as m
 
-from .modelos import Episodio, Obra, OrigenAlias, ResultadoBusqueda, Temporada, TipoObra
+from .modelos import Obra, OrigenAlias, ResultadoBusqueda, Temporada, TipoObra
+
 
 UMBRAL_TRGM = 0.35
 
@@ -114,30 +115,3 @@ async def guardar_temporada(
         fila_e.fecha_emision = ep.fecha_emision
         if absolutos is not None:
             fila_e.numero_absoluto = absolutos.get((ep.temporada, ep.numero))
-
-
-def absolutos_desde_grupo(episodios_grupo: list[Episodio], temporadas: list[Temporada]) -> dict[tuple[int, int], int]:
-    """Cruza el orden de un episode group con (temporada, episodio) de emisión
-    por título y fecha; si no casa, por posición."""
-    emision = [e for t in sorted(temporadas, key=lambda t: t.numero) if t.numero > 0 for e in t.episodios]
-    res: dict[tuple[int, int], int] = {}
-    por_titulo = {(e.titulo or "").strip().lower(): e for e in emision if e.titulo}
-    for i, g in enumerate(episodios_grupo):
-        e = por_titulo.get((g.titulo or "").strip().lower())
-        if e is None and i < len(emision):
-            e = emision[i]
-        if e is not None and g.absoluto is not None:
-            res[(e.temporada, e.numero)] = g.absoluto
-    return res
-
-
-def absolutos_secuenciales(temporadas: list[Temporada]) -> dict[tuple[int, int], int]:
-    n = 0
-    res = {}
-    for t in sorted(temporadas, key=lambda t: t.numero):
-        if t.numero == 0:
-            continue
-        for e in sorted(t.episodios, key=lambda e: e.numero):
-            n += 1
-            res[(e.temporada, e.numero)] = n
-    return res
