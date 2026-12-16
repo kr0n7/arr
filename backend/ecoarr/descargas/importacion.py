@@ -163,8 +163,9 @@ def importar(
 
 def _enlazar_subs(video: Path, destino: Path) -> None:
     """Subtítulos externos que vengan en el torrent con el mismo nombre base."""
-    for s in video.parent.glob(video.stem + "*"):
-        if s.suffix.lower() in EXT_SUBS:
+    # Sin glob: los nombres de release suelen llevar [] que glob toma como patrón.
+    for s in video.parent.iterdir():
+        if s.name.startswith(video.stem) and s.is_file() and s.suffix.lower() in EXT_SUBS:
             sufijo = s.name[len(video.stem):]
             d = destino.with_name(destino.stem + sufijo)
             if not d.exists():

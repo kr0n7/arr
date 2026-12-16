@@ -6,6 +6,10 @@ PGDATA="$DATOS/postgres"
 mkdir -p "$DATOS" /run/postgresql
 chown postgres:postgres /run/postgresql
 chmod 2775 /run/postgresql
+# Cookies de sesión de los indexadores (las escribe el worker como ecoarr)
+mkdir -p "$DATOS/sesiones"
+chown ecoarr:ecoarr "$DATOS/sesiones"
+chmod 700 "$DATOS/sesiones"
 if [ "${ECOARR_PG_INTERNO:-1}" != "1" ]; then
   echo "[init-datos] Postgres externo (ECOARR_PG_INTERNO=0), no se inicializa"
   exit 0

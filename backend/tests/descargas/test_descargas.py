@@ -120,3 +120,12 @@ def test_pelicula_con_varios_videos_va_a_manual(tmp_path):
 def test_mapeo_rutas():
     m = MapeoRutas("/volume1/plex", "/media")
     assert str(m.a_local("/volume1/plex/downloads/x")) == "/media/downloads/x"
+
+
+def test_subs_con_corchetes_en_el_nombre(tmp_path):
+    dl = tmp_path / "dl" / "[SubsPlease] Peli (1080p)"
+    _video(dl / "[SubsPlease] Peli (1080p).mkv")
+    (dl / "[SubsPlease] Peli (1080p).es.ass").write_text("1")
+    obra = DestinoObra("pelicula", str(tmp_path / "Peliculas"), "Peli", 2021, 9)
+    (imp,) = importar(dl, obra, "", lambda n: ([], []))
+    assert imp.destino.with_name(imp.destino.stem + ".es.ass").exists()

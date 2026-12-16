@@ -14,7 +14,7 @@ from ecoarr.models import Descarga, Episodio, Indexador, Fichero, Obra, Peticion
 from ecoarr.secretos import secreto
 
 from . import plex
-from .importacion import DestinoObra, ErrorImportacion, MapeoRutas, importar
+from .importacion import DestinoObra, ErrorImportacion, MapeoRutas, ficheros_video, importar
 from .seed import ReglaSeed
 from .seguimiento import ACTIVOS, siguiente_paso
 from .transmission import ErrorTransmission
@@ -67,12 +67,19 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
                         await _importar(s, d, t, release, mapeo)
                         d.estado = "importada"
                         cambios["importadas"] += 1
-                    except ErrorImportacion as e:
+                    except (ErrorImportacion, OSError) as e:
                         d.estado = "sembrando"
                         eventos.registrar(s, "importacion_manual", f"{d.nombre}: {e}", nivel="aviso", obra_id=d.obra_id)
                     continue
                 if paso.accion == "quitar":
-                    await tr.quitar(d.hash, borrar_datos=True)  # la biblioteca conserva el hardlink
+                    # Solo se borran los datos si todos los vídeos tienen hardlink en la biblioteca;
+                    # si quedó algo sin importar (multiepisodio, extras), se quita el torrent y se dejan.
+                    borrar = await _todo_importado(s, d, t, mapeo)
+                    await tr.quitar(d.hash, borrar_datos=borrar)
+                    if not borrar:
+                        eventos.registrar(s, "seed_cumplido_con_restos",
+                                          f"{d.nombre}: quitado de Transmission sin borrar datos (vídeos sin importar)",
+                                          nivel="aviso", obra_id=d.obra_id)
                     cambios["quitadas"] += 1
                 if paso.estado == "fallida" and d.estado != "fallida":
                     cambios["fallidas"] += 1
@@ -85,6 +92,20 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
             raise ErrorDefinitivo(f"Transmission: {e}") from e
         finally:
             await tr.cerrar()
+
+
+async def _todo_importado(s, d: Descarga, t, mapeo: MapeoRutas) -> bool:
+    """True si cada vídeo del torrent comparte inodo con un fichero importado de esta descarga."""
+    carpeta = mapeo.a_local(t.carpeta) / t.nombre
+    try:
+        videos = ficheros_video(carpeta)
+        inodos_torrent = {(v.stat().st_dev, v.stat().st_ino) for v in videos}
+    except OSError:
+        return False
+    importados = set((await s.execute(
+        select(Fichero.dispositivo, Fichero.inodo).where(Fichero.descarga_id == d.id)
+    )).all())
+    return bool(inodos_torrent) and inodos_torrent <= {(a, b) for a, b in importados}
 
 
 async def _importar(s, d: Descarga, t, release: Release | None, mapeo: MapeoRutas) -> None:
