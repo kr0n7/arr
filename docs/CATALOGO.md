@@ -36,10 +36,13 @@ Caso real, comprobado en themoviedb.org el 15-12-2026: «Los diarios de la botic
 | `GET /catalogo/tendencias?tipo=&ventana=day\|week&pagina=1` | `Pagina` |
 | `GET /catalogo/listados` | claves: `cines`, `proximamente`, `peliculas_populares`, `series_en_emision`, `series_hoy`, `series_populares` |
 | `GET /catalogo/listados/{clave}?pagina=1` | `Pagina` |
-| `GET /catalogo/{pelicula\|serie}/{tmdb_id}` | `Ficha` = ResultadoBusqueda + `resumen, generos, duracion_min, fecha_estreno, en_emision, estado_tmdb, idioma_original, temporadas[{numero, nombre, episodios, fecha_emision, estado}], peticion_id, ids, alias, grupos_episodios` |
+| `GET /catalogo/{pelicula\|serie}/{tmdb_id}` | `Ficha` = ResultadoBusqueda + `resumen, generos, duracion_min, fecha_estreno, en_emision, estado_tmdb, idioma_original, temporadas[{numero, nombre, episodios, fecha_emision, estado, tmdb_temporadas, lista}], peticion_id, ids, alias, grupos_episodios`. Si la serie tiene mapa, `temporadas` son las oficiales (boticaria: 3). `lista` trae los episodios cuando ya se conocen (obra en biblioteca o con mapa); vacía = pedirlos a `/episodios` |
+| `GET /catalogo/serie/{tmdb_id}/episodios?temporada=N` | Episodios de la temporada tal como sale en la ficha: `[{temporada, numero, tmdb_temporada, tmdb_numero, absoluto, titulo, fecha_emision, estado}]`. Al pedir se manda `tmdb_temporada/tmdb_numero` |
 | `GET /catalogo/obras/{obra_id}/mapa-temporadas` | `{"mapa", "texto"}` |
 | `PUT /catalogo/obras/{obra_id}/mapa-temporadas` `[A]` | `{"texto": "1: 1-24\n2: 25-48\n3: 49-"}`; vacío lo borra |
-| `GET /catalogo/serie/{tmdb_id}/temporada/{n}` | `Temporada` con episodios |
+| `GET /catalogo/serie/{tmdb_id}/temporada/{n}` | `Temporada` TMDB con episodios |
+
+Estados (`estado`): `no_disponible`, `vigilado` (se sigue, nadie lo ha pedido), `pedido` (petición activa), `descargando`, `parcial`, `disponible`.
 | `GET /catalogo/parsear?nombre=` | `ReleaseInfo` (depuración) |
 
 `ResultadoBusqueda`: `tmdb_id, tipo, titulo, titulo_original, anio, sinopsis, poster, fondo, popularidad, nota, anime, en_biblioteca, obra_id, estado, puntuacion, coincide_con`.

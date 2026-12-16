@@ -9,10 +9,18 @@ from ecoarr.schemas.comun import Modelo
 EstadoPeticion = Literal["pendiente", "aprobada", "buscando", "descargando", "disponible", "rechazada", "fallida"]
 
 
+class EpisodioRef(BaseModel):
+    """Episodio en numeración TMDB."""
+    temporada: int = Field(ge=0)
+    numero: int = Field(ge=1)
+
+
 class PeticionCrear(BaseModel):
     tmdb_id: int = Field(gt=0)
     tipo: TipoObra
-    temporadas: list[int] | None = None
+    temporadas: list[int] | None = Field(None, description="Temporadas TMDB completas")
+    episodios: list[EpisodioRef] | None = Field(
+        None, max_length=5000, description="Episodios sueltos (numeración TMDB); se suman a las temporadas")
 
 
 class Rechazo(BaseModel):
@@ -28,6 +36,7 @@ class PeticionOut(Modelo):
     estado: EstadoPeticion
     motivo: str | None
     temporadas: list[int] = []
+    episodios: list[EpisodioRef] = []
     creada: datetime
     actualizada: datetime
     aprobada_por: int | None
@@ -43,5 +52,7 @@ class PeticionOut(Modelo):
                 )},
                 "usuario": p.usuario.usuario if p.usuario else None,
                 "temporadas": sorted(t.numero for t in p.temporadas),
+                "episodios": [{"temporada": e.temporada, "numero": e.numero}
+                              for e in sorted(p.episodios, key=lambda e: (e.temporada, e.numero))],
             }
         )

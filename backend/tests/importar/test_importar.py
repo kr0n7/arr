@@ -427,3 +427,24 @@ async def test_escanear_suelta_en_coleccion_y_sin_anio(tmp_path, cat):
     async with db.fabrica()() as s:
         obra = (await s.execute(select(Obra))).scalar_one()
     assert obra.tmdb_id == 120 and obra.raiz == str(pelis / "Sagas")
+
+
+async def test_peticion_aprobada_ya_en_biblioteca_queda_disponible(stack, cat):
+    """Seerr deja «aprobada» lo ya descargado: no debe salir como pedido en Eco ARR."""
+    con = sqlite3.connect(stack["seerr"])
+    con.execute("UPDATE media_request SET status = 2 WHERE id = 2")  # aprobada, media «procesando»
+    con.commit()
+    con.close()
+    # Sin Sonarr todavía no hay ficheros de la serie: sigue aprobada.
+    async with db.fabrica()() as s:
+        await Importador(s, cat, _opciones(stack, sonarr=None, prowlarr=None)).ejecutar()
+    async with db.fabrica()() as s:
+        estados = {p.obra.tmdb_id: p.estado for p in (await s.execute(select(Peticion))).scalars()}
+    assert estados == {120: "disponible", 220542: "aprobada"}
+    # Reproceso con Sonarr: la serie tiene ficheros, la importada se corrige.
+    async with db.fabrica()() as s:
+        inf = await Importador(s, cat, _opciones(stack, prowlarr=None)).ejecutar()
+    assert inf.peticiones["corregidas"] == 1
+    async with db.fabrica()() as s:
+        estados = {p.obra.tmdb_id: p.estado for p in (await s.execute(select(Peticion))).scalars()}
+    assert estados == {120: "disponible", 220542: "disponible"}

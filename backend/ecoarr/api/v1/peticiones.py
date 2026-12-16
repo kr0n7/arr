@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Response
@@ -11,11 +12,12 @@ from ecoarr.config import ajustes
 from ecoarr.db import get_sesion
 from ecoarr.errores import ErrorApi, no_encontrado
 from ecoarr.jobs import encolar
-from ecoarr.models import Peticion, PeticionTemporada
+from ecoarr.models import Episodio, Peticion, PeticionEpisodio, PeticionTemporada, Temporada
 from ecoarr.models.peticiones import ESTADOS_ACTIVOS
 from ecoarr.schemas.comun import Pagina, Paginacion
 from ecoarr.schemas.peticiones import EstadoPeticion, PeticionCrear, PeticionOut, Rechazo
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/peticiones", tags=["peticiones"])
 
 
@@ -59,7 +61,7 @@ async def listar(
 async def crear(datos: PeticionCrear, actor: Actor = Depends(requiere("peticiones")), s: AsyncSession = Depends(get_sesion)):
     # Serializa por obra para no duplicar peticiones activas.
     await s.execute(select(func.pg_advisory_xact_lock(4245, datos.tmdb_id)))
-    obra, _ = await crear_obra(s, datos.tmdb_id, datos.tipo)
+    obra, nueva = await crear_obra(s, datos.tmdb_id, datos.tipo)
     obra.vigilada = True
     activa = (
         await s.execute(select(Peticion.id).where(Peticion.obra_id == obra.id, Peticion.estado.in_(ESTADOS_ACTIVOS)))
@@ -67,8 +69,15 @@ async def crear(datos: PeticionCrear, actor: Actor = Depends(requiere("peticione
     if activa:
         raise ErrorApi(409, f"ya hay una petición activa para esta obra (id {activa[0]})", "peticion_duplicada")
     p = Peticion(obra_id=obra.id, usuario_id=actor.usuario.id, estado="pendiente")
-    if datos.tipo == "serie" and datos.temporadas:
-        p.temporadas = [PeticionTemporada(numero=n) for n in sorted(set(datos.temporadas))]
+    if datos.tipo == "serie" and (datos.temporadas or datos.episodios):
+        completas = set(datos.temporadas or [])
+        # Episodios sueltos de temporadas que no se piden enteras.
+        sueltos = sorted({(e.temporada, e.numero) for e in datos.episodios or [] if e.temporada not in completas})
+        p.temporadas = [PeticionTemporada(numero=n) for n in sorted(completas | {t for t, _ in sueltos})]
+        p.episodios = [PeticionEpisodio(temporada=t, numero=n) for t, n in sorted(set(sueltos))]
+        if nueva:
+            await _sincronizar(s, obra)
+        await _vigilar(s, obra.id, completas, set(sueltos), solo_esto=nueva)
     s.add(p)
     await s.flush()
     eventos.registrar(s, "peticion.creada", f"Petición {p.id} de {actor.usuario.usuario}", obra_id=obra.id, peticion_id=p.id)
@@ -77,6 +86,40 @@ async def crear(datos: PeticionCrear, actor: Actor = Depends(requiere("peticione
     await s.commit()
     await s.refresh(p)
     return PeticionOut.de(p)
+
+
+async def _sincronizar(s: AsyncSession, obra) -> None:
+    """Temporadas y episodios al momento en una serie nueva, para poder vigilar solo lo pedido.
+    Si TMDB falla, lo hará el trabajo catalogo.actualizar_obra (y se vigilará la serie entera)."""
+    try:
+        from ecoarr.catalogo.dependencias import catalogo_global
+        from ecoarr.catalogo.trabajos import sincronizar_obra
+        async with s.begin_nested():
+            await sincronizar_obra(s, catalogo_global(), obra)
+    except Exception as e:  # noqa: BLE001
+        log.warning("temporadas TMDB de la obra %s al pedirla: %s", obra.id, e)
+
+
+async def _vigilar(s: AsyncSession, obra_id: int, temporadas: set[int], episodios: set[tuple[int, int]],
+                   solo_esto: bool = False) -> None:
+    """Pedir algo es vigilarlo: el motor solo busca episodios vigilados (los importados de
+    Sonarr pueden venir sin vigilar). En una serie nueva (`solo_esto`) se vigila solo lo pedido,
+    para que la vigilancia no descargue temporadas que nadie ha pedido."""
+    filas = (await s.execute(
+        select(Temporada, Episodio).join(Episodio, Episodio.temporada_id == Temporada.id)
+        .where(Temporada.obra_id == obra_id))).all()
+    tocadas = {t for t, _ in episodios}
+    for t, e in filas:
+        if t.numero in temporadas:
+            t.vigilada = True
+            e.vigilado = True
+        elif (t.numero, e.numero) in episodios:
+            t.vigilada = True
+            e.vigilado = True
+        elif solo_esto:
+            e.vigilado = False
+            if t.numero not in tocadas:
+                t.vigilada = False
 
 
 @router.get("/{pid}", response_model=PeticionOut)

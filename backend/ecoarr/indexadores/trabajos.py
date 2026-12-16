@@ -30,7 +30,8 @@ async def procesar(ctx: Contexto, payload: dict) -> dict | None:
         p.estado = "buscando" if p.estado == "aprobada" else p.estado
         await s.commit()
 
-        r = await procesar_obra(s, obra, [t.numero for t in p.temporadas] or None, Origen.PETICION)
+        r = await procesar_obra(s, obra, [t.numero for t in p.temporadas] or None, Origen.PETICION,
+                                episodios={(e.temporada, e.numero) for e in p.episodios} or None)
         if r["enviadas"]:
             p.estado = "descargando"
             p.motivo = None

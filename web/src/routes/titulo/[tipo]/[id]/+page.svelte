@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { api, type Descarga, type Evento, type Peticion } from '#lib/api/index.ts';
+	import { api, type Descarga, type EpisodioFicha, type EpisodioRef, type EstadoBiblioteca as Estado, type Evento, type Peticion, type TemporadaFicha } from '#lib/api/index.ts';
 	import { PETICION_ACTIVA, bytes, duracion, haceCuanto, imagen } from '#lib/formato.ts';
 	import Fondo from '#lib/components/Fondo.svelte';
 	import Poster from '#lib/components/Poster.svelte';
@@ -14,21 +14,114 @@
 	let peticion = $state<Peticion | null>(null);
 	let descarga = $state<Descarga | null>(null);
 	let eventos = $state<Evento[]>([]);
-	let elegidas = $state<number[]>([]);
 	let enviando = $state(false);
 	let fallo = $state('');
+	// Selección: temporadas completas (número mostrado) y episodios sueltos (clave TMDB «t:n»).
+	let completas = $state<number[]>([]);
+	let sueltos = $state<Record<string, EpisodioRef>>({});
+	let abiertas = $state<number[]>([]);
+	let listas = $state<Record<number, EpisodioFicha[]>>({});
+	let cargandoLista = $state<number | null>(null);
+
+	const PEDIBLE_T: Estado[] = ['no_disponible', 'vigilado', 'parcial'];
+	const PEDIBLE_E: Estado[] = ['no_disponible', 'vigilado'];
+	const clave = (e: { tmdb_temporada: number; tmdb_numero: number }) => `${e.tmdb_temporada}:${e.tmdb_numero}`;
 
 	// Sincroniza con lo que llega del load (navegación entre fichas).
 	$effect(() => {
 		peticion = data.peticion;
 		descarga = null;
 		eventos = [];
-		elegidas = data.ficha.temporadas.filter((t) => t.numero > 0 && (t.estado === 'no_disponible' || t.estado === 'parcial')).map((t) => t.numero);
+		sueltos = {};
+		abiertas = [];
+		listas = Object.fromEntries(data.ficha.temporadas.filter((t) => t.lista.length).map((t) => [t.numero, t.lista]));
+		// Sin nada en la biblioteca se proponen todas las temporadas; si ya hay algo, nada marcado.
+		completas = data.ficha.temporadas.every((t) => t.estado === 'no_disponible')
+			? data.ficha.temporadas.filter((t) => t.numero > 0).map((t) => t.numero) : [];
 	});
 
 	const activa = $derived(!!peticion && PETICION_ACTIVA.includes(peticion.estado));
-	const pedibles = $derived(f.temporadas.filter((t) => t.estado === 'no_disponible' || t.estado === 'parcial'));
-	const puedePedir = $derived(!activa && f.estado !== 'disponible' && (f.tipo === 'pelicula' || pedibles.length > 0));
+	const pedibles = $derived(f.temporadas.filter((t) => PEDIBLE_T.includes(t.estado)));
+	const puedePedir = $derived(!activa && (f.tipo === 'pelicula' ? f.estado !== 'disponible' && f.estado !== 'descargando' : pedibles.length > 0));
+	const nSueltos = $derived(Object.values(sueltos).filter((e) => !completas.includes(mostrada(e))).length);
+	const hayAlgo = $derived(completas.length > 0 || nSueltos > 0);
+
+	/** Temporada mostrada de un episodio elegido (puede no coincidir con la TMDB si hay mapa). */
+	function mostrada(e: EpisodioRef): number {
+		for (const [n, l] of Object.entries(listas)) if (l.some((x) => x.tmdb_temporada === e.temporada && x.tmdb_numero === e.numero)) return Number(n);
+		return -1;
+	}
+
+	async function abrir(t: TemporadaFicha) {
+		if (abiertas.includes(t.numero)) {
+			abiertas = abiertas.filter((n) => n !== t.numero);
+			return;
+		}
+		abiertas = [...abiertas, t.numero];
+		if (listas[t.numero]) return;
+		cargandoLista = t.numero;
+		try {
+			listas[t.numero] = await api.episodios(f.tmdb_id, t.numero);
+		} catch (e) {
+			fallo = (e as Error).message;
+			abiertas = abiertas.filter((n) => n !== t.numero);
+		} finally {
+			cargandoLista = null;
+		}
+	}
+
+	function alternarTemporada(n: number) {
+		if (completas.includes(n)) completas = completas.filter((x) => x !== n);
+		else {
+			completas = [...completas, n];
+			// los sueltos de esa temporada quedan cubiertos por la temporada entera
+			const l = listas[n] ?? [];
+			sueltos = Object.fromEntries(Object.entries(sueltos).filter(([k]) => !l.some((e) => clave(e) === k)));
+		}
+	}
+
+	function alternarEpisodio(t: TemporadaFicha, e: EpisodioFicha) {
+		const k = clave(e);
+		if (completas.includes(t.numero)) {
+			// desmarcar un episodio de una temporada entera: pasa a lista de sueltos sin él
+			completas = completas.filter((x) => x !== t.numero);
+			const resto = (listas[t.numero] ?? []).filter((x) => PEDIBLE_E.includes(x.estado) && clave(x) !== k);
+			sueltos = { ...sueltos, ...Object.fromEntries(resto.map((x) => [clave(x), { temporada: x.tmdb_temporada, numero: x.tmdb_numero }])) };
+			return;
+		}
+		if (sueltos[k]) {
+			const { [k]: _, ...resto } = sueltos;
+			sueltos = resto;
+		} else sueltos = { ...sueltos, [k]: { temporada: e.tmdb_temporada, numero: e.tmdb_numero } };
+	}
+
+	const marcado = (t: TemporadaFicha, e: EpisodioFicha) => completas.includes(t.numero) ? PEDIBLE_E.includes(e.estado) : !!sueltos[clave(e)];
+
+	/** Temporada mostrada = temporada TMDB entera (sin mapa): se pide como temporada; si no, por episodios. */
+	function cuerpoSerie(): { temporadas: number[]; episodios: EpisodioRef[] } {
+		const temporadas: number[] = [];
+		const episodios: EpisodioRef[] = Object.values(sueltos).filter((e) => !completas.includes(mostrada(e)));
+		for (const n of completas) {
+			const t = f.temporadas.find((x) => x.numero === n);
+			const l = listas[n];
+			const igualTmdb = t && t.tmdb_temporadas.length === 1 && t.tmdb_temporadas[0] === n &&
+				(!l || l.every((e) => e.tmdb_temporada === n && e.numero === e.tmdb_numero));
+			if (igualTmdb) temporadas.push(n);
+			else for (const e of l ?? []) if (PEDIBLE_E.includes(e.estado)) episodios.push({ temporada: e.tmdb_temporada, numero: e.tmdb_numero });
+		}
+		return { temporadas, episodios };
+	}
+
+	function textoBoton(): string {
+		if (enviando) return 'Enviando…';
+		if (f.tipo === 'pelicula') return 'Pedir película';
+		const partes = [];
+		if (completas.length) partes.push(`${completas.length} temporada${completas.length === 1 ? '' : 's'}`);
+		if (nSueltos) partes.push(`${nSueltos} episodio${nSueltos === 1 ? '' : 's'}`);
+		return partes.length ? `Pedir ${partes.join(' y ')}` : 'Elige temporadas o episodios';
+	}
+
+	const etiquetaEp = (e: EpisodioFicha) => (e.temporada === 0 ? `E${e.numero}` : `${e.temporada}x${String(e.numero).padStart(2, '0')}`);
 
 	async function seguimiento(p: Peticion) {
 		const [d, e] = await Promise.all([
@@ -61,7 +154,7 @@
 		enviando = true;
 		fallo = '';
 		try {
-			peticion = await api.pedir({ tmdb_id: f.tmdb_id, tipo: f.tipo, ...(f.tipo === 'serie' ? { temporadas: elegidas } : {}) });
+			peticion = await api.pedir({ tmdb_id: f.tmdb_id, tipo: f.tipo, ...(f.tipo === 'serie' ? cuerpoSerie() : {}) });
 		} catch (e) {
 			fallo = (e as Error).message;
 		} finally {
@@ -74,8 +167,6 @@
 		await api.cancelarPeticion(peticion.id).catch((e) => (fallo = (e as Error).message));
 		refreshAll();
 	}
-
-	const alternar = (n: number) => (elegidas = elegidas.includes(n) ? elegidas.filter((x) => x !== n) : [...elegidas, n]);
 </script>
 
 <svelte:head><title>{f.titulo} · Eco ARR</title></svelte:head>
@@ -111,7 +202,7 @@
 				<div class="tenue pequeno">
 					{peticion.usuario ?? `usuario ${peticion.usuario_id}`} · {haceCuanto(peticion.creada)}
 					{#if peticion.obra?.raiz}· {peticion.obra.raiz}{/if}
-					{#if peticion.temporadas?.length}· T{peticion.temporadas.join(', T')}{/if}
+					{#if peticion.episodios?.length}· {peticion.episodios.length} episodio{peticion.episodios.length === 1 ? '' : 's'}{:else if peticion.temporadas?.length}· T{peticion.temporadas.join(', T')}{/if}
 				</div>
 				{#if peticion.motivo}<div class="pequeno">{peticion.motivo}</div>{/if}
 				{#if descarga}
@@ -141,25 +232,55 @@
 			</section>
 		{/if}
 
-		{#if puedePedir}
+		{#if f.tipo === 'serie' && f.temporadas.length}
 			<section class="pedir">
-				{#if f.tipo === 'serie'}
-					<h2>Temporadas</h2>
-					<div class="temporadas">
-						{#each f.temporadas as t (t.numero)}
-							{@const libre = t.estado === 'no_disponible' || t.estado === 'parcial'}
-							<label class="temporada" class:deshabilitada={!libre}>
-								<input type="checkbox" disabled={!libre} checked={elegidas.includes(t.numero)} onchange={() => alternar(t.numero)} />
-								<span>{t.numero === 0 ? 'Especiales' : t.nombre}</span>
+				<h2>Temporadas</h2>
+				<div class="temporadas">
+					{#each f.temporadas as t (t.numero)}
+						{@const libre = puedePedir && PEDIBLE_T.includes(t.estado)}
+						{@const abierta = abiertas.includes(t.numero)}
+						<div class="temporada" class:deshabilitada={puedePedir && !libre}>
+							{#if puedePedir}
+								<input type="checkbox" aria-label="Pedir {t.nombre}" disabled={!libre} checked={completas.includes(t.numero)} onchange={() => alternarTemporada(t.numero)} />
+							{/if}
+							<button class="desplegar" onclick={() => abrir(t)} aria-expanded={abierta}>
+								<span class="nombre">{t.numero === 0 ? 'Especiales' : t.nombre}</span>
 								<span class="tenue pequeno">{t.episodios} ep.</span>
-								<EstadoBiblioteca estado={t.estado} />
-							</label>
-						{/each}
-					</div>
+								<svg class:girada={abierta} viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
+							</button>
+							<EstadoBiblioteca estado={t.estado} />
+						</div>
+						{#if abierta}
+							<div class="episodios">
+								{#if cargandoLista === t.numero}
+									<div class="tenue pequeno">Cargando episodios…</div>
+								{:else}
+									{#each listas[t.numero] ?? [] as e (clave(e))}
+										{@const libreE = puedePedir && PEDIBLE_E.includes(e.estado)}
+										<label class="episodio" class:deshabilitada={puedePedir && !libreE}>
+											{#if puedePedir}
+												<input type="checkbox" disabled={!libreE} checked={marcado(t, e)} onchange={() => alternarEpisodio(t, e)} />
+											{/if}
+											<span class="num">{etiquetaEp(e)}</span>
+											<span class="titulo-ep">{e.titulo ?? `Episodio ${e.numero}`}{#if e.fecha_emision}<span class="tenue pequeno"> · {e.fecha_emision}</span>{/if}</span>
+											<EstadoBiblioteca estado={e.estado} />
+										</label>
+									{:else}
+										<div class="tenue pequeno">Sin episodios en TMDB.</div>
+									{/each}
+								{/if}
+							</div>
+						{/if}
+					{/each}
+				</div>
+				{#if puedePedir}
+					<button class="boton grande" onclick={pedir} disabled={enviando || !hayAlgo}>{textoBoton()}</button>
 				{/if}
-				<button class="boton grande" onclick={pedir} disabled={enviando || (f.tipo === 'serie' && !elegidas.length)}>
-					{enviando ? 'Enviando…' : f.tipo === 'serie' ? `Pedir ${elegidas.length} temporada${elegidas.length === 1 ? '' : 's'}` : 'Pedir película'}
-				</button>
+				{#if fallo}<p class="error">{fallo}</p>{/if}
+			</section>
+		{:else if puedePedir}
+			<section class="pedir">
+				<button class="boton grande" onclick={pedir} disabled={enviando}>{textoBoton()}</button>
 				{#if fallo}<p class="error">{fallo}</p>{/if}
 			</section>
 		{/if}
@@ -169,16 +290,6 @@
 			<p class="sinopsis">{f.resumen || 'Sin sinopsis en español.'}</p>
 		</section>
 
-		{#if f.tipo === 'serie' && !puedePedir}
-			<section>
-				<h2>Temporadas</h2>
-				<div class="temporadas">
-					{#each f.temporadas as t (t.numero)}
-						<div class="temporada"><span>{t.numero === 0 ? 'Especiales' : t.nombre}</span><span class="tenue pequeno">{t.episodios} ep.</span><EstadoBiblioteca estado={t.estado} /></div>
-					{/each}
-				</div>
-			</section>
-		{/if}
 	</div></div>
 </article>
 
@@ -209,9 +320,16 @@
 	.pedir { display: grid; gap: 12px; }
 	.grande { width: 100%; min-height: 50px; font-size: 16px; }
 	.temporadas { display: grid; gap: 6px; }
-	.temporada { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; padding: 10px 12px; background: var(--superficie); border-radius: var(--radio); }
-	div.temporada { grid-template-columns: 1fr auto auto; }
-	.temporada input { width: 18px; height: 18px; accent-color: var(--acento); }
+	.temporada { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--superficie); border-radius: var(--radio); }
+	.temporada input, .episodio input { width: 18px; height: 18px; accent-color: var(--acento); flex: none; }
+	.desplegar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 40px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0; }
+	.desplegar .nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.desplegar svg { transition: transform .15s; color: var(--tenue); flex: none; }
+	.desplegar svg.girada { transform: rotate(90deg); }
+	.episodios { display: grid; gap: 2px; margin: -2px 0 6px 18px; padding-left: 10px; border-left: 2px solid var(--borde); }
+	.episodio { display: flex; align-items: center; gap: 10px; padding: 6px 4px; min-height: 40px; font-size: 14px; }
+	.episodio .num { font-family: ui-monospace, monospace; font-size: 12.5px; color: var(--tenue); flex: none; min-width: 44px; }
+	.titulo-ep { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.deshabilitada { opacity: .6; }
 	.error { color: var(--error); margin: 0; }
 	@media (min-width: 900px) {

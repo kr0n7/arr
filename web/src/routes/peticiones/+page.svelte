@@ -23,7 +23,7 @@
 <svelte:head><title>Peticiones · Eco ARR</title></svelte:head>
 
 <div class="contenedor">
-	<h1>Peticiones</h1>
+	<div class="cab"><h1>Peticiones</h1><a class="tenue pequeno" href="/indexadores">Indexadores</a></div>
 
 	{#if data.presupuestos.length}
 		<section class="presupuesto" aria-label="Presupuesto de indexadores">
@@ -78,6 +78,7 @@
 </div>
 
 <style>
+	.cab { display: flex; justify-content: space-between; align-items: baseline; }
 	h1 { font-size: 24px; margin: 14px 0; }
 	.presupuesto { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 	.medidor { background: var(--superficie); border-radius: var(--radio); padding: 10px; display: grid; gap: 6px; }

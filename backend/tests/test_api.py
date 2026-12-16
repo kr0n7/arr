@@ -84,6 +84,10 @@ async def test_indexadores_presupuesto_defecto(admin):
     assert r.status_code == 202 and r.json()["tipo"] == "indexadores.probar"
     r = await admin.patch(f"/api/v1/indexadores/{i['id']}", json={"activo": False})
     assert r.json()["activo"] is False
+    tipos = {t["tipo"]: t for t in (await admin.get("/api/v1/indexadores/tipos")).json()}
+    assert set(tipos) == {"hdolimpo", "puntotorrent", "manual"} and tipos["hdolimpo"]["secreto_presente"] is True
+    assert (await admin.delete(f"/api/v1/indexadores/{i['id']}")).status_code == 204
+    assert [x["nombre"] for x in (await admin.get("/api/v1/indexadores")).json()] == ["Otro"]
 
 
 async def test_trabajos_y_ajustes(admin):

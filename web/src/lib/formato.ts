@@ -2,6 +2,7 @@ import type { EstadoBiblioteca, EstadoPeticion } from './api/tipos.ts';
 
 export const ETIQUETA_BIBLIOTECA: Record<EstadoBiblioteca, string> = {
 	no_disponible: '',
+	vigilado: 'Vigilado',
 	pedido: 'Pedido',
 	descargando: 'Descargando',
 	parcial: 'Parcial',

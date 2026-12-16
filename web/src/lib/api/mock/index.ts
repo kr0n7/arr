@@ -1,6 +1,6 @@
 import { ApiError, type Api } from '../cliente.ts';
 import type {
-	Descarga, EstadoBiblioteca, EstadoPeticion, Evento, Ficha, ItemCatalogo, Paginado, Peticion, Token, Yo
+	Descarga, EstadoBiblioteca, EstadoPeticion, Evento, Ficha, Indexador, ItemCatalogo, Paginado, Peticion, Token, Yo
 } from '../tipos.ts';
 import { normalizar } from '../../texto.ts';
 import { secciones, semillas, type Semilla } from './datos.ts';
@@ -184,6 +184,11 @@ function puntuar(s: Semilla, q: string): number {
 	return mejor;
 }
 
+const indexadores: Indexador[] = [
+	{ id: 1, nombre: 'HD-Olimpo', tipo: 'hdolimpo', activo: true, prioridad: 1, url_base: 'https://hd-olimpo.club/', secreto_ref: 'hdolimpo', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 10, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] },
+	{ id: 2, nombre: 'PuntoTorrent', tipo: 'puntotorrent', activo: true, prioridad: 2, url_base: 'https://xbt.puntotorrent.com/', secreto_ref: 'puntotorrent', secreto_presente: true, perfil_huella: 'automatismo', presupuestos: [{ id: 20, ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }] }
+];
+
 export const apiMock: Api & { marca: string } = {
 	marca: MARCA_MOCK,
 	async estadoAuth() { return { configurado: true }; },
@@ -239,9 +244,21 @@ export const apiMock: Api & { marca: string } = {
 				const numero = k + 1;
 				let estado: EstadoBiblioteca = s.estado === 'disponible' ? 'disponible' : s.estado === 'parcial' ? (numero < n ? 'disponible' : 'parcial') : 'no_disponible';
 				if (pedidas.has(numero) && estado !== 'disponible') estado = activa ? (base.estado === 'descargando' ? 'descargando' : 'pedido') : 'disponible';
-				return { numero, nombre: `Temporada ${numero}`, episodios, fecha_emision: null, estado };
+				return { numero, nombre: `Temporada ${numero}`, episodios, fecha_emision: null, estado, tmdb_temporadas: [numero], lista: [] };
 			})
 		};
+	},
+
+	async episodios(id, temporada) {
+		actual(); await espera(200);
+		const f = await apiMock.ficha('serie', id);
+		const t = f.temporadas.find((x) => x.numero === temporada);
+		if (!t) throw new ApiError(404, 'no_encontrado', 'Temporada no encontrada');
+		return Array.from({ length: t.episodios }, (_, k) => ({
+			temporada, numero: k + 1, tmdb_temporada: temporada, tmdb_numero: k + 1, absoluto: null,
+			titulo: `Episodio ${k + 1}`, fecha_emision: null,
+			estado: t.estado === 'parcial' ? (k < t.episodios / 2 ? 'disponible' : 'no_disponible') : t.estado
+		}));
 	},
 
 	async peticiones(f = {}) {
@@ -283,7 +300,39 @@ export const apiMock: Api & { marca: string } = {
 	},
 	async indexadores() {
 		actual();
-		return pag([{ id: 1, nombre: 'HD-Olimpo', tipo: 'hdolimpo', activo: true, prioridad: 1 }, { id: 2, nombre: 'PuntoTorrent', tipo: 'puntotorrent', activo: true, prioridad: 2 }]);
+		return pag(indexadores.map((i) => ({ ...i })));
+	},
+	async tiposIndexador() {
+		return [
+			{ tipo: 'hdolimpo', nombre: 'HD-Olimpo (API UNIT3D)', url_base: 'https://hd-olimpo.club/', secreto_ref: 'hdolimpo', claves: ['token'], secreto_presente: true },
+			{ tipo: 'puntotorrent', nombre: 'PuntoTorrent (login web)', url_base: 'https://xbt.puntotorrent.com/', secreto_ref: 'puntotorrent', claves: ['usuario', 'password'], secreto_presente: true },
+			{ tipo: 'manual', nombre: 'Web con plantilla (ajustes.plantilla)', url_base: '', secreto_ref: null, claves: ['usuario', 'password'], secreto_presente: false }
+		];
+	},
+	async crearIndexador(n) {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		if (indexadores.some((i) => i.nombre === n.nombre)) throw new ApiError(409, 'conflicto', 'ya existe un indexador con ese nombre');
+		const id = Math.max(0, ...indexadores.map((i) => i.id)) + 1;
+		const presupuestos = (n.presupuestos ?? [{ ventana_segundos: 86400, max_consultas: 300, max_grabs: 10, intervalo_min_segundos: 2 }]).map((p, k) => ({ ...p, id: id * 10 + k }));
+		const i: Indexador = { ...n, id, secreto_presente: !!n.secreto_ref, presupuestos };
+		indexadores.push(i);
+		return i;
+	},
+	async editarIndexador(id, c) {
+		const i = indexadores.find((x) => x.id === id);
+		if (!i) throw new ApiError(404, 'no_encontrado', 'Indexador no encontrado');
+		Object.assign(i, c);
+		return { ...i };
+	},
+	async borrarIndexador(id) {
+		const k = indexadores.findIndex((x) => x.id === id);
+		if (k >= 0) indexadores.splice(k, 1);
+	},
+	async probarIndexador(id) { return { id, estado: 'pendiente' }; },
+	async ponerPresupuestos(id, p) {
+		const i = indexadores.find((x) => x.id === id);
+		if (i) i.presupuestos = p.map((x, k) => ({ ...x, id: id * 10 + k }));
+		return p.map((x, k) => ({ ...x, id: id * 10 + k, usado_consultas: 0, usado_grabs: 0, libre_desde: null }));
 	},
 	async presupuestos(id) {
 		actual();
