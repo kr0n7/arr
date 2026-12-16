@@ -40,14 +40,16 @@ async def listar(_: Actor = Depends(requiere("lectura")), s: AsyncSession = Depe
 # Tipos que sabe construir la fábrica, con lo que necesita la GUI para el alta.
 TIPOS = [
     {"tipo": "hdolimpo", "nombre": "HD-Olimpo (API UNIT3D)", "url_base": "https://hd-olimpo.club/",
-     "secreto_ref": "hdolimpo", "claves": ["token"], "perfil_huella": "automatismo"},
+     "secreto_ref": "hdolimpo", "perfil_huella": "automatismo", "claves": ["token"]},
     {"tipo": "puntotorrent", "nombre": "PuntoTorrent (login web)", "url_base": "https://xbt.puntotorrent.com/",
-     "secreto_ref": "puntotorrent", "claves": ["usuario", "password"], "perfil_huella": "automatismo"},
+     "secreto_ref": "puntotorrent", "perfil_huella": "automatismo",
+     "claves": ["usuario", "password"]},
     {"tipo": "unionfansub", "nombre": "UnionFansub (login por formulario, bajo impacto)",
      "url_base": "https://torrent.unionfansub.com/", "secreto_ref": "unionfansub", "claves": ["usuario", "password"],
      "perfil_huella": "ecoarr"},
     {"tipo": "manual", "nombre": "Web con plantilla (ajustes.plantilla)", "url_base": "",
-     "secreto_ref": None, "claves": ["usuario", "password"], "perfil_huella": "automatismo"},
+     "secreto_ref": None, "perfil_huella": "automatismo",
+     "claves": ["usuario", "password"]},
 ]
 
 
