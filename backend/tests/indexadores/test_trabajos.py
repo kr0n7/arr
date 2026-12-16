@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ecoarr import db, secretos
 from ecoarr.indexadores import servicio
 from ecoarr.jobs.cola import Contexto
-from ecoarr.models import Ajuste, Alias, Descarga, Fichero, Indexador, Llamada, Obra, Peticion, Presupuesto, Release
+from ecoarr.models import Ajuste, Alias, ClienteDescarga, Descarga, Fichero, Indexador, Llamada, Obra, Peticion, Presupuesto, Release
 from ecoarr.models.sistema import Trabajo
 
 UA = "Prowlarr/2.0.0.0 (alpine 3.22.0)"
@@ -183,12 +183,15 @@ async def test_torrent_duplicado_es_ajeno_y_nunca_se_quita(sesion, monkeypatch, 
     monkeypatch.setattr(servicio, "TRANSPORTE", httpx.MockTransport(r))
     monkeypatch.setattr(secretos, "_cache", {"hdolimpo": {"token": "T"}})
     obra_id, idx_id, p_id = await _datos(sesion, raiz=str(tmp_path / "Peliculas"))
+    cli = ClienteDescarga(nombre="Transmission", tipo="transmission", url="http://nas:9091/transmission/rpc")
+    sesion.add(cli)
     sesion.add(Ajuste(clave="descargas.carpeta", valor=str(tmp_path / "downloads")))
     await sesion.commit()
+    cli_id = cli.id
     await procesar(_ctx("peticiones.procesar"), {"peticion_id": p_id})
     sesion.expire_all()
     d = (await sesion.execute(select(Descarga))).scalar_one()
-    assert d.propia is False and d.etiqueta is None
+    assert d.propia is False and d.etiqueta is None and d.cliente_id == cli_id
 
     for _ in range(3):  # seed sobradísimo: aun así, nada de torrent-remove
         await seguimiento(_ctx("descargas.seguimiento"), {})

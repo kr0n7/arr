@@ -325,6 +325,43 @@ def leer_prowlarr(ruta: str | Path) -> list[IndexadorProwlarr]:
         c.close()
 
 
+# ---------------- clientes de descarga (Sonarr/Radarr) ----------------
+@dataclass
+class ClienteArr:
+    nombre: str
+    tipo: str  # transmission | qbittorrent
+    url: str
+    usuario: str | None
+    password: str | None
+    activo: bool
+    prioridad: int
+
+
+def leer_clientes(ruta: str | Path) -> list[ClienteArr]:
+    """Tabla DownloadClients de Sonarr/Radarr; solo Transmission y qBittorrent."""
+    c = abrir(ruta)
+    try:
+        fuera = []
+        if not _columnas(c, "DownloadClients"):
+            return fuera
+        for r in c.execute("SELECT Name, Implementation, Settings, Enable, Priority FROM DownloadClients ORDER BY Id"):
+            tipo = {"Transmission": "transmission", "QBittorrent": "qbittorrent"}.get(r["Implementation"])
+            st = _json(r["Settings"], {}) or {}
+            if tipo is None or not st.get("host"):
+                continue
+            base = (st.get("urlBase") or ("/transmission/" if tipo == "transmission" else "")).strip("/")
+            url = f"{'https' if st.get('useSsl') else 'http'}://{st['host']}:{st.get('port') or 9091}"
+            url += f"/{base}" if base else ""
+            if tipo == "transmission":
+                url += "/rpc"
+            fuera.append(ClienteArr(nombre=r["Name"], tipo=tipo, url=url, usuario=st.get("username") or None,
+                                    password=st.get("password") or None, activo=bool(r["Enable"]),
+                                    prioridad=r["Priority"] if r["Priority"] is not None else 1))
+        return fuera
+    finally:
+        c.close()
+
+
 # ---------------- Seerr ----------------
 @dataclass
 class UsuarioSeerr:

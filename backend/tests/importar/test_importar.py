@@ -16,7 +16,9 @@ from ecoarr.catalogo.tmdb import URL_BASE, ClienteTMDB
 from ecoarr.importar import Importador, Opciones, fusionar_secretos, resumen
 from ecoarr.importar.fuentes import calidad, CALIDADES_SONARR, idiomas, leer_grabs, segundos
 from ecoarr.importar.nucleo import mapear, tmdb_de_carpeta
-from ecoarr.models import Descarga, Episodio, Fichero, Indexador, Obra, Peticion, Temporada, Usuario
+from ecoarr.models import (
+    ClienteDescarga, Descarga, Episodio, Fichero, Indexador, Obra, Peticion, Temporada, Usuario,
+)
 
 from ..catalogo.conftest import FalsoTMDB
 
@@ -101,7 +103,15 @@ def stack(tmp_path):
                                    RelativePath TEXT, Size INTEGER, Quality TEXT, MediaInfo TEXT);
         CREATE TABLE History (Id INTEGER PRIMARY KEY, EpisodeId INTEGER, SeriesId INTEGER, SourceTitle TEXT,
                               Date TEXT, EventType INTEGER, DownloadId TEXT);
+        CREATE TABLE DownloadClients (Id INTEGER PRIMARY KEY, Enable INTEGER, Name TEXT, Implementation TEXT,
+                                      Settings TEXT, Priority INTEGER);
     """, [
+        ("INSERT INTO DownloadClients VALUES (?,?,?,?,?,?)", [
+            (1, 1, "Transmission", "Transmission", json.dumps({
+                "host": "servidor", "port": 9091, "useSsl": False, "urlBase": "/transmission/",
+                "username": "tr", "password": "PW-TR"}), 1),
+            (2, 1, "Sab", "Sabnzbd", json.dumps({"host": "servidor"}), 1),  # no soportado
+        ]),
         ("INSERT INTO Series VALUES (?,?,?,?,?,?,?,?,?,?)", [
             (1, 425939, 0, None, "Boticaria", 2023, "/data/Anime/Series/Boticaria", 1, 2, temporadas),
             (2, 99999, 0, None, "Ranma", 1989, "/data/Anime/Series/Ranma", 1, 2, "[]"),
@@ -177,8 +187,8 @@ async def test_simular_no_guarda_nada(stack, cat):
         inf = await Importador(s, cat, _opciones(stack, simular=True)).ejecutar()
     assert inf.simulado
     assert inf.peliculas["nuevas"] == 1 and inf.series["nuevas"] == 1
-    assert inf.secretos == ["hdolimpo.token", "puntotorrent.usuario", "puntotorrent.password"]
-    for modelo in (Obra, Fichero, Indexador, Usuario, Peticion, Descarga):
+    assert inf.secretos == ["transmission.password", "hdolimpo.token", "puntotorrent.usuario", "puntotorrent.password"]
+    for modelo in (Obra, Fichero, Indexador, Usuario, Peticion, Descarga, ClienteDescarga):
         assert await _contar(modelo) == 0
     assert not (stack["tmp"] / "out").exists()
     texto = resumen(inf)
@@ -229,7 +239,12 @@ async def test_importacion_completa_e_idempotente(stack, cat):
     assert idx["PuntoTorrent"].url_base == "https://xbt.puntotorrent.com/"
     sec_path = stack["tmp"] / "out" / "secretos.toml"
     sec = tomllib.loads(sec_path.read_text())
-    assert sec == {"hdolimpo": {"token": "TOKEN-HDO"}, "puntotorrent": {"usuario": "javi", "password": 'p"ass'}}
+    assert sec == {"transmission": {"password": "PW-TR"}, "hdolimpo": {"token": "TOKEN-HDO"},
+                   "puntotorrent": {"usuario": "javi", "password": 'p"ass'}}
+    async with db.fabrica()() as s:
+        cli = (await s.execute(select(ClienteDescarga))).scalar_one()
+    assert (cli.tipo, cli.url, cli.usuario, cli.secreto_ref) == (
+        "transmission", "http://servidor:9091/transmission/rpc", "tr", "transmission")
     assert stat.S_IMODE(os.stat(sec_path).st_mode) == 0o600
 
     # Seerr: javucio → javi (admin), ana (usuario); 2 peticiones.

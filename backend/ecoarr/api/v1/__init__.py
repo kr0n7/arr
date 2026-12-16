@@ -14,6 +14,7 @@ ROUTERS: list[str] = [
     "ecoarr.api.v1.obras:router",
     "ecoarr.api.v1.peticiones:router",
     "ecoarr.api.v1.indexadores:router",
+    "ecoarr.api.v1.clientes:router",
     "ecoarr.api.v1.descargas:router",
     "ecoarr.api.v1.trabajos:router",
     "ecoarr.api.v1.sistema:router",

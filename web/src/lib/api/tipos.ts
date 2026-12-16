@@ -234,6 +234,46 @@ export interface TipoIndexador {
 	presupuesto?: PresupuestoIn;
 }
 
+export type TipoClienteDescarga = 'transmission' | 'qbittorrent';
+
+export interface ClienteDescarga {
+	id: number;
+	nombre: string;
+	tipo: TipoClienteDescarga;
+	url: string;
+	usuario: string | null;
+	secreto_ref: string | null;
+	ajustes: Record<string, unknown>;
+	prioridad: number;
+	activo: boolean;
+	secreto_presente: boolean;
+	preferido: boolean;
+}
+
+export interface NuevoClienteDescarga {
+	nombre: string;
+	tipo: TipoClienteDescarga;
+	url: string;
+	usuario: string | null;
+	secreto_ref: string | null;
+	prioridad: number;
+	activo: boolean;
+}
+
+export interface TipoCliente {
+	tipo: TipoClienteDescarga;
+	nombre: string;
+	url: string;
+	secreto_ref: string;
+	secreto_presente: boolean;
+}
+
+export interface PruebaCliente {
+	ok: boolean;
+	version: string | null;
+	error: string | null;
+}
+
 export interface PresupuestoUso {
 	id: number;
 	ventana_segundos: number;
