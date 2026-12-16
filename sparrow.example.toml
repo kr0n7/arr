@@ -1,0 +1,41 @@
+# Plantilla del fichero de secretos de Sparrow. Sin valores reales.
+# Cópialo fuera del repositorio, chmod 600, y móntalo de solo lectura en
+# /run/secrets/sparrow.toml. Las secciones que no uses se pueden borrar.
+# La base de datos nunca guarda credenciales: los indexadores y clientes de
+# descarga apuntan aquí por el nombre de su sección («Sección de secretos» en la GUI).
+
+[tmdb]
+token = ""            # token de lectura v4 (themoviedb.org → Ajustes → API). Obligatorio
+
+[tvdb]                # opcional: numeración oficial de temporadas (anime)
+apikey = ""
+pin = ""              # solo si la clave es de suscriptor
+
+# ---- Clientes de descarga: una sección por cliente ----
+[transmission]
+usuario = ""
+password = ""
+
+# [qbittorrent]
+# usuario = ""
+# password = ""
+
+# ---- Indexadores: una sección por indexador ----
+# Indexador por API (UNIT3D):
+# [mi_tracker_api]
+# token = ""
+
+# Indexador web con usuario y contraseña:
+# [mi_tracker_web]
+# usuario = ""
+# password = ""
+# Alternativa en cualquier indexador web, en vez de usuario y contraseña:
+# cookie = "a=1; b=2"
+
+# ---- Opcionales ----
+[plex]
+token = ""            # solo si se activa el ajuste «plex» (aviso de refresco)
+
+[opensubtitles]
+usuario = ""
+password = ""

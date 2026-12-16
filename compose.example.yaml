@@ -1,25 +1,29 @@
-# Ejemplo para el NAS (no aplicado). Un solo servicio: Postgres, API y worker van dentro.
+# Ejemplo de despliegue. Un solo servicio: PostgreSQL, API, worker y GUI van dentro.
+# Guía: docs/INSTALACION.md
 services:
-  ecoarr:
-    image: ghcr.io/kr0n7/ecoarr:latest
-    container_name: ecoarr
+  sparrow:
+    image: ghcr.io/kr0n7/sparrow:latest
+    container_name: sparrow
     restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
       TZ: Europe/Madrid
-      # Usuario de la app: el de DSM con acceso a /volume1/plex, y el grupo de sc-transmission
-      # para poder hacer hardlinks de sus ficheros (664; protected_hardlinks pide escritura)
-      PUID: "1026"
-      PGID: "100"
-      PGIDS_EXTRA: "177169"
-      # IPs de proxies inversos de confianza para X-Forwarded-For (por defecto solo 127.0.0.1)
-      # ECOARR_PROXIES_CONFIANZA: "127.0.0.1"
-      # Solo la primera vez, si no quieres usar la pantalla de configuración inicial:
-      # ECOARR_ADMIN_USUARIO: javi
-      # ECOARR_ADMIN_PASSWORD: cambia-esto
+      # Usuario y grupo con permiso sobre descargas y biblioteca (los enlaces duros lo necesitan).
+      PUID: "1000"
+      PGID: "1000"
+      # Grupos extra separados por comas, p. ej. el del cliente de descargas si crea ficheros 664.
+      # PGIDS_EXTRA: "1001"
+      # Detrás de un proxy inverso con HTTPS:
+      # SPARROW_COOKIE_SECURE: "1"
+      # SPARROW_PROXIES_CONFIANZA: "172.18.0.1"
+      # Solo el primer arranque, si no quieres usar la pantalla de configuración inicial:
+      # SPARROW_ADMIN_USUARIO: admin
+      # SPARROW_ADMIN_PASSWORD: cambia-esto
     volumes:
-      - /volume1/docker/ecoarr/data:/data            # Postgres y datos persistentes
-      - /volume1/docker/ecoarr/secretos.toml:/run/secrets/ecoarr.toml:ro
-      - /volume1/plex:/volume1/plex                  # descargas y biblioteca (mismas rutas que hoy, para hardlinks)
+      - ./data:/data                                   # PostgreSQL y datos persistentes
+      - ./secretos.toml:/run/secrets/sparrow.toml:ro   # credenciales (chmod 600)
+      - /srv/media:/media                              # descargas y biblioteca, mismo sistema de ficheros
+      # Solo para migrar desde Sonarr/Radarr/Prowlarr/Seerr (docs/IMPORTAR.md):
+      # - /ruta/a/las/configs/antiguas:/importar:ro
     mem_limit: 768m

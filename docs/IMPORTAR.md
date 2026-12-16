@@ -1,78 +1,85 @@
-# Importar el stack actual
+# Migrar desde Sonarr, Radarr, Prowlarr y Seerr
 
-`python -m ecoarr.importar` lleva a la base de Eco ARR lo que hoy está en Sonarr, Radarr, Prowlarr y Seerr. Código en `backend/ecoarr/importar/`, tests en `backend/tests/importar/`.
+`python -m sparrow.importar` lleva a la base de Sparrow lo que hay en un stack de varias aplicaciones: Sonarr (v4), Radarr (v5+), Prowlarr (v1+) y Seerr / Overseerr / Jellyseerr. Lee sus bases SQLite **en solo lectura**: no modifica nada del stack anterior, que puede seguir funcionando hasta que decidas apagarlo.
 
-## Uso (dentro del contenedor)
+## Preparación
 
-Montar las BBDD del stack actual en solo lectura, p. ej. en el compose de Eco ARR:
+1. Instala Sparrow y arráncalo una vez (crea y migra la base). Pon `[tmdb] token` en secretos.
+2. Monta las carpetas de configuración de las apps antiguas en solo lectura, p. ej. en `/importar`:
 
-```yaml
-    volumes:
-      - /volume1/docker/arr:/importar:ro
-```
+   ```yaml
+       volumes:
+         - /ruta/a/las/configs:/importar:ro
+   ```
 
-Ensayo (no guarda nada; consulta TMDB):
+3. Mejor con las apps antiguas **paradas**: sus bases van en modo WAL y, en un volumen de solo lectura, lo que aún esté en el fichero `-wal` no se ve.
+4. Si Sonarr y Radarr veían la biblioteca con otra ruta que Sparrow (p. ej. `/data` frente a `/media`), indícalo con `--ruta /data=/media`.
+
+## Ensayo y aplicación
+
+Ensayo (lo hace todo en una transacción y la deshace; no escribe ficheros; sí consulta TMDB):
 
 ```bash
-docker exec ecoarr s6-setuidgid ecoarr python -m ecoarr.importar \
+docker exec sparrow s6-setuidgid sparrow python -m sparrow.importar \
   --sonarr /importar/sonarr/sonarr.db --radarr /importar/radarr/radarr.db \
   --prowlarr /importar/prowlarr/prowlarr.db --seerr /importar/seerr/db/db.sqlite3 \
-  --escanear-peliculas --usuario javucio=javi --simular --informe /data/importacion/ensayo.json
+  --ruta /data=/media --simular --informe /data/importacion/ensayo.json
 ```
 
-Si el ensayo cuadra, la misma orden sin `--simular`. Se puede repetir: no duplica nada.
+Revisa el informe y, si cuadra, repite sin `--simular`. Se puede repetir cuantas veces haga falta: no duplica nada.
 
-Como `ecoarr` (no root): Postgres autentica por usuario del sistema (peer). Requisitos: la base ya migrada (el contenedor lo hace al arrancar) y `[tmdb] token` en secretos. Mejor con Sonarr/Radarr/Prowlarr/Seerr **parados**: las BBDD van en modo WAL y en un volumen de solo lectura se abren con `immutable=1`, que no ve lo que aún esté en el `-wal`.
+Se ejecuta como el usuario de la app (`s6-setuidgid sparrow`): PostgreSQL autentica por usuario del sistema.
+
+## Opciones
 
 | Opción | Defecto | Qué hace |
 |---|---|---|
-| `--sonarr/--radarr/--prowlarr/--seerr` | — | BBDD SQLite de cada app (al menos una) |
-| `--simular` | no | Lo hace todo en una transacción y la deshace; no escribe ficheros |
-| `--ruta A=B` | `/data=/volume1/plex` | Cómo ven las rutas Sonarr/Radarr → cómo las ve Eco ARR. Repetible |
-| `--sin-comprobar-disco` | no | Por defecto un fichero que no se ve en disco no se importa y sale en el informe |
-| `--secretos-salida` | `/data/importacion/secretos-importados.toml` | Credenciales de Prowlarr (0600). Solo añade claves que falten; si apunta al fichero de secretos real (escribible), lo completa sin tocar lo demás |
+| `--sonarr` / `--radarr` / `--prowlarr` / `--seerr` | — | Base SQLite de cada app (al menos una) |
+| `--simular` | no | Ensayo: deshace todo al final |
+| `--ruta A=B` | sin mapeo | Ruta vista por Sonarr/Radarr = ruta vista por Sparrow. Repetible |
+| `--sin-comprobar-disco` | no | Importa ficheros aunque no se vean en disco (por defecto se saltan y se informan) |
+| `--secretos-salida` | `/data/importacion/secretos-importados.toml` | Dónde se escriben las credenciales de indexadores y clientes de descarga (0600). Solo añade claves que falten. Si apunta al fichero de secretos real (escribible), lo completa sin tocar lo demás |
 | `--credenciales` | `/data/importacion/usuarios.txt` | Contraseñas iniciales de los usuarios creados desde Seerr (0600) |
-| `--usuario A=B` | — | Renombra un usuario de Seerr; si `B` ya existe en Eco ARR se reutiliza (no cambia su contraseña) |
-| `--dias-grabs N` | `30` | Adopta grabs de los últimos N días sin importar (0 = ninguno) |
-| `--escanear-peliculas [RAIZ]` | — (sin valor: `/volume1/plex/Peliculas`) | Recorre la raíz con subcarpetas (`Peliculas/Disney/…`) y registra las películas que Radarr no conoce. Repetible |
+| `--usuario A=B` | — | Renombra un usuario de Seerr; si `B` ya existe en Sparrow se reutiliza sin tocar su contraseña |
+| `--dias-grabs N` | `30` | Adopta las descargas de los últimos N días aún sin importar (0 = ninguna) |
+| `--escanear-peliculas [RAIZ]` | — | Recorre la raíz con subcarpetas y registra las películas que Radarr no conoce. Sin valor: la carpeta de películas configurada. Repetible |
 | `--refrescar-tmdb` | no | Vuelve a pedir a TMDB las series ya importadas (recalcula el mapa de temporadas) |
-| `--informe` | — | Informe completo en JSON |
+| `--informe FICHERO` | — | Informe completo en JSON |
+
+Después de aplicar, copia las credenciales de `secretos-importados.toml` al fichero de secretos real (o usa `--secretos-salida` apuntando a él) y reinicia.
 
 ## Qué importa
 
-- **Radarr** (`Movies` + `MovieMetadata` + `MovieFiles`): una obra por película. TMDB: si la carpeta tiene `{tmdb-N}` manda la carpeta; si no, el `TmdbId` de Radarr. Vigilancia, raíz (carpeta padre: `Peliculas` o `Anime/Peliculas`) y fichero con calidad, idiomas de audio/subs y duración del MediaInfo; tamaño, dispositivo e inodo se leen del disco.
-- **Sonarr** (`Series` + `Episodes` + `EpisodeFiles`): TMDB por carpeta `{tmdb-N}` > `/find` de TMDB con el `tvdb_id` > `TmdbId` de Sonarr > `/find` con IMDb. Temporadas y episodios se rehacen desde TMDB. Sonarr numera como TVDB, así que cada fichero se casa por: mapa de temporadas oficiales de la obra (TVDB o grupo «Seasons» de TMDB) → temporada+episodio si la fecha de emisión cuadra → fecha de emisión (series de cortos como Looney Tunes o La Pantera Rosa; si hay varios el mismo día, por orden) → temporada+episodio → absoluto de Sonarr. Lo que no casa se importa sin episodio y sale en el informe. Vigilancia de serie, temporadas y episodios.
-- **Películas en disco fuera de Radarr** (`--escanear-peliculas`): cualquier vídeo bajo la raíz, a cualquier profundidad, que no esté ya registrado. TMDB por `{tmdb-N}`/`[tmdbid-N]` en carpeta o nombre; si no, búsqueda en TMDB por título y año del nombre de la carpeta (o del fichero si está suelto en la raíz), aceptando año ±1 (prefiere el exacto) y título con similitud ≥ 0,9. Se prueban la carpeta y el nombre del fichero, así que vale tanto `Ghibli/Cuentos de Terramar (2006)/x.mkv` como `Ghibli/Cuentos de Terramar (2006).mkv`. Sin año solo casa si el título coincide exactamente con uno y solo uno de los 5 primeros resultados, y sale en «casadas sin año, revisar». Lo demás va al informe, no se adivina. La raíz de la obra es la carpeta padre (p. ej. `Peliculas/Disney`) y se crea sin vigilar.
-- **Historial de Sonarr/Radarr**: grabs sin importar ni fallar de los últimos N días → `descargas.descarga` en `descargando` con `propia = false`: Eco ARR la sigue pero nunca la quita de Transmission ni borra sus datos. Si el torrent ya no está, el seguimiento la marca `fallida`.
-- **Prowlarr**: indexadores Cardigann `hdolimpo-api` y `puntotorrent` → tipos `hdolimpo` y `puntotorrent`, perfil de huella `automatismo`, prioridad, activo, límites (`queryLimit`/`grabLimit` por día u hora; sin límite → 300/10 al día) y `seedRatio` → `ajustes.seed_ratio`. Las credenciales (`apikey`, `username`, `password`) van a `[hdolimpo] token` y `[puntotorrent] usuario/password` del fichero de secretos, nunca a la base ni a la salida. El resto de indexadores se listan como «no soportado».
-- **Seerr** (`user`, `media`, `media_request`, `season_request`; sin 4K): usuarios (admin si es el id 1 o tiene el permiso ADMIN) con contraseña aleatoria, y peticiones con su estado (pendiente, aprobada, rechazada, fallida, disponible), fecha, quién aprobó y temporadas pedidas. Si la obra no está, se crea desde TMDB.
+- **Películas (Radarr)**: una obra por película. TMDB por la carpeta (`{tmdb-N}`) o el `TmdbId` de Radarr. Vigilancia, carpeta de la obra y fichero con calidad, idiomas de audio y subtítulos y duración; tamaño e inodo se leen del disco.
+- **Series (Sonarr)**: TMDB por carpeta `{tmdb-N}`, por el id de TVDB (`/find` de TMDB), por el `TmdbId` de Sonarr o por IMDb. Temporadas y episodios se rehacen desde TMDB. Como Sonarr numera como TVDB, cada fichero se casa por: mapa de temporadas oficiales → temporada y episodio si la fecha de emisión cuadra → fecha de emisión (series de cortos) → temporada y episodio → número absoluto. Lo que no casa se importa sin episodio y sale en el informe. Vigilancia de serie, temporadas y episodios.
+- **Películas en disco fuera de Radarr** (`--escanear-peliculas`): por `{tmdb-N}` o `[tmdbid-N]` en carpeta o nombre; si no, búsqueda en TMDB por título y año (±1, título con similitud ≥ 0,9). Sin año solo casa si el título coincide exactamente con un único resultado, y sale en «casadas sin año, revisar». Lo demás va al informe, no se adivina.
+- **Clientes de descarga (Sonarr/Radarr)**: los Transmission y qBittorrent se dan de alta como clientes de Sparrow (uno por URL), con la categoría y carpeta de Sonarr como «series» y las de Radarr como «películas», y su *Remote Path Mapping* como mapeo de rutas. Usuario y contraseña van a una sección `[cliente_<nombre>]` de secretos.
+- **Descargas en curso**: lo que Sonarr/Radarr enviaron y aún no importaron (últimos N días) se adopta como descarga **ajena**: Sparrow la sigue e importa, pero nunca la quita del cliente ni borra sus datos.
+- **Indexadores (Prowlarr)**: los tipos que Sparrow soporta se crean con su prioridad, estado, límites (`queryLimit`/`grabLimit`; sin límite → 300/10 al día) y `seedRatio`. Las credenciales van a secretos, nunca a la base ni al informe. El resto se lista como «no soportado» para darlos de alta a mano.
+- **Usuarios y peticiones (Seerr)**: usuarios (admin si es el primero o tiene permiso de administración) con contraseña aleatoria, y peticiones con su estado, fecha, quién aprobó y temporadas pedidas.
 
-## Reprocesar lo que no casó
-
-Repetir la misma orden: los ficheros ya registrados se vuelven a casar con las reglas actuales (sin episodio o con uno distinto: cuentan como «recasados»), y los vídeos de disco no reconocidos se vuelven a buscar. Con `--refrescar-tmdb` además se recalcula el mapa de temporadas de cada serie (útil si se añade la clave de TVDB).
-
-```bash
-docker exec ecoarr s6-setuidgid ecoarr python -m ecoarr.importar \
-  --sonarr /importar/sonarr/sonarr.db --escanear-peliculas --refrescar-tmdb --dias-grabs 0 \
-  --simular --informe /data/importacion/reproceso.json
-```
-
-Sin `--simular` para aplicarlo. Sin `--radarr`, `--prowlarr` ni `--seerr` no toca nada de eso.
+No hace falta la base de Bazarr: los subtítulos se detectan en disco. Los perfiles de calidad de Sonarr/Radarr no se importan; se usan las reglas de decisión de Sparrow.
 
 ## Idempotencia
 
-Cada cosa se busca por su clave antes de crearla: obra (`tmdb_id`+tipo), fichero (ruta), indexador (nombre), usuario (nombre), petición (obra+usuario), descarga (hash), secreto (sección+clave). La vigilancia de Sonarr/Radarr solo se aplica a las obras que crea esa ejecución, para no pisar cambios hechos después en Eco ARR. Una segunda pasada solo vuelve a llamar a `/find` de TMDB.
+Cada cosa se busca por su clave antes de crearla: obra (`tmdb_id` + tipo), fichero (ruta), indexador (nombre), cliente (URL), usuario (nombre), petición (obra + usuario), descarga (hash), secreto (sección + clave). La vigilancia de Sonarr/Radarr solo se aplica a las obras que crea esa ejecución, para no pisar cambios hechos después en Sparrow.
+
+## Reprocesar lo que no casó
+
+Repetir la orden vuelve a casar los ficheros sin episodio con las reglas actuales («recasados») y a buscar los vídeos de disco no reconocidos. Con `--refrescar-tmdb` se recalcula además el mapa de temporadas (útil tras añadir la clave de TVDB):
+
+```bash
+docker exec sparrow s6-setuidgid sparrow python -m sparrow.importar \
+  --sonarr /importar/sonarr/sonarr.db --escanear-peliculas --refrescar-tmdb --dias-grabs 0 \
+  --ruta /data=/media --simular --informe /data/importacion/reproceso.json
+```
 
 ## Informe
 
-Se imprime siempre (y en JSON con `--informe`): recuentos, **obras no casadas** (sin TMDB o con TMDB caído), **ficheros sin episodio TMDB** (revisar `mapa_temporadas` u `orden_episodios` de esa serie), ficheros que no están en disco, indexadores, claves de secretos escritas (sin valores), usuarios, peticiones, descargas adoptadas y avisos (carpeta y TVDB que no coinciden, raíces inesperadas, orden de Prowlarr distinto al defecto, varias series de Sonarr que caen en la misma obra).
+Se imprime siempre (y en JSON con `--informe`): recuentos, obras no casadas, ficheros sin episodio TMDB (revisar el mapa de temporadas u `orden_episodios` de esa serie), ficheros que no están en disco, clientes de descarga, indexadores, claves de secretos escritas (sin valores), usuarios, peticiones, descargas adoptadas y avisos (carpetas fuera de las raíces configuradas, ids que no coinciden, varias series que caen en la misma obra…).
 
-## Torrents ajenos
+## Cambio de sistema
 
-`descargas.descarga.propia = false` marca un torrent que ya existía: adoptado por el importador o devuelto por Transmission como `torrent-duplicate` al enviarlo (p. ej. una película que Javi ya sembraba desde `Peliculas/Disney`). Nunca se quita de Transmission. Si está fuera de `descargas.carpeta`, sus vídeos se registran donde están, sin hardlinks. Y, para cualquier descarga, solo se borran datos si están dentro de `descargas.carpeta`.
-
-## Fuera del importador
-
-- Bazarr: no hace falta su BBDD; los subtítulos se detectan en disco al buscar.
-- Perfiles de calidad de Sonarr/Radarr: se usan las reglas de `decision` (docs/PLAN.md §6).
-- Transmission: valores por defecto en la config (`ECOARR_TRANSMISSION_URL` = `http://192.168.1.100:9091/transmission/rpc`, `ECOARR_TRANSMISSION_USUARIO` = `javucio`); la contraseña va en `[transmission] password`. Categorías como hoy: ajuste `descargas.categorias` (películas → etiqueta `radarr`, carpeta `/volume1/plex/downloads/radarr`; series → `sonarr`, `/volume1/plex/downloads/sonarr`).
+1. Importar con las apps antiguas paradas y revisar el informe.
+2. Revisar en Sparrow clientes de descarga, carpetas e indexadores, y probarlos.
+3. Dejar las apps antiguas apagadas (sin borrar sus datos) mientras Sparrow toma el control. Volver atrás es arrancarlas de nuevo.
