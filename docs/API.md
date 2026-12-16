@@ -78,14 +78,15 @@ Si el rol del dueño baja, el ámbito efectivo del token se recorta al del rol.
 
 ### Peticiones
 - `GET /peticiones` `[L]` (usuario no admin: solo las suyas) filtro `estado`, más recientes primero.
-- Cada petición embebe `obra` (ObraOut completa: id, tmdb_id, tipo, titulo, anio, poster, raiz…), `usuario` (nombre) y `temporadas` (`[]` = serie completa o película).
-- `POST /peticiones` `[P]` `{"tmdb_id","tipo","temporadas"?: [int]}` → crea la obra si no existe (vigilada) y la petición. Si el usuario es admin o `ECOARR_AUTOAPROBAR=1`, nace `aprobada` y se encola `peticiones.procesar`. 409 si ya hay una petición activa para esa obra.
+- Cada petición embebe `obra` (ObraOut completa: id, tmdb_id, tipo, titulo, anio, poster, raiz…), `usuario` (nombre), `temporadas` (`[]` = serie completa o película) y `episodios` (`[{"temporada","numero"}]` en numeración TMDB; una temporada que aparece aquí se limita a esos episodios).
+- `POST /peticiones` `[P]` `{"tmdb_id","tipo","temporadas"?: [int],"episodios"?: [{"temporada","numero"}]}` (numeración TMDB) → crea la obra si no existe (vigilada) y la petición. Lo pedido queda vigilado; en una serie nueva solo se vigila lo pedido. Si el usuario es admin o `ECOARR_AUTOAPROBAR=1`, nace `aprobada` y se encola `peticiones.procesar`. 409 si ya hay una petición activa para esa obra.
 - `GET /peticiones/{id}` `[L]`, `DELETE /peticiones/{id}` `[P]` (propia y no terminada; admin cualquiera).
 - `POST /peticiones/{id}/aprobar` `[A]`, `POST /peticiones/{id}/rechazar` `[A]` `{"motivo"?}`.
 - Estados: `pendiente` → `aprobada` → `buscando` → `descargando` → `disponible`; o `rechazada` / `fallida`.
 
 ### Indexadores
 - `GET /indexadores` `[L]`, `GET /indexadores/{id}` `[L]`.
+- `GET /indexadores/tipos` `[L]` → tipos que se pueden dar de alta (`tipo, nombre, url_base, secreto_ref, claves, secreto_presente`). Las credenciales siguen en el fichero de secretos (solo lectura), no en la base.
 - `POST /indexadores` `[A]`, `PATCH /indexadores/{id}` `[A]`, `DELETE /indexadores/{id}` `[A]`.
 - `GET /indexadores/{id}/presupuestos` `[L]` → presupuestos con uso actual: `[{"id","ventana_segundos","max_consultas","max_grabs","intervalo_min_segundos","usado_consultas","usado_grabs","libre_desde"}]`.
 - `PUT /indexadores/{id}/presupuestos` `[A]` → reemplaza la lista.

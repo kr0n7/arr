@@ -4,7 +4,7 @@
 	import Chip from './Chip.svelte';
 	let { estado }: { estado: EstadoBiblioteca } = $props();
 	const tipo = $derived(
-		({ disponible: 'ok', parcial: 'aviso', descargando: 'acento', pedido: 'acento', no_disponible: 'neutro' } as const)[estado]
+		({ disponible: 'ok', parcial: 'aviso', descargando: 'acento', pedido: 'acento', vigilado: 'neutro', no_disponible: 'neutro' } as const)[estado]
 	);
 </script>
 

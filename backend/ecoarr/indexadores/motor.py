@@ -250,8 +250,9 @@ async def temporada_en_curso(s: AsyncSession, obra: Obra, temporada: int) -> boo
 
 
 async def procesar_obra(s: AsyncSession, obra: Obra, temporadas: list[int] | None,
-                        origen: Origen) -> dict:
-    """Devuelve {"enviadas": n, "sin_resultado": [...], "agotados": [...]}."""
+                        origen: Origen, episodios: set[tuple[int, int]] | None = None) -> dict:
+    """`episodios` (temporada, número TMDB) limita las temporadas que aparecen en él a esos
+    episodios; las demás de `temporadas` van completas. Devuelve {"enviadas": n, "sin_resultado": [...], "agotados": [...]}."""
     perfil = perfil_decision(await s.get(Perfil, obra.perfil_id) if obra.perfil_id else None, obra.tipo)
     duraciones = await ajustes_app.leer(s, "decision.duracion_defecto_min")
     buscador = Buscador(s, origen)
@@ -283,6 +284,8 @@ async def procesar_obra(s: AsyncSession, obra: Obra, temporadas: list[int] | Non
                 )).scalars()))
             for t in temporadas:
                 pendientes = await episodios_pendientes(s, obra, t)
+                if episodios and any(tt == t for tt, _ in episodios):  # temporada pedida a episodios
+                    pendientes = [e for e in pendientes if (t, e.numero) in episodios]
                 if not pendientes or await temporada_en_curso(s, obra, t):
                     continue
                 res = await buscador.buscar(obra, t)

@@ -4,11 +4,13 @@ Ver docs/CATALOGO.md. Formas pactadas con la GUI (web/src/lib/api/tipos.ts)."""
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ecoarr.auth.deps import Actor, requiere
@@ -24,7 +26,12 @@ from .parser import ReleaseInfo, parsear_release
 from .repositorio import RepositorioAliasPG
 from .servicio import LISTADOS, Catalogo
 from .tmdb import NoEncontrado
+from .trabajos import calcular_mapa
+from .vista import (
+    EpisodioFicha, TemporadaFicha, agrupar, episodios_bd, episodios_tmdb, numerar, puede_tener_mapa, temporadas_tmdb,
+)
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/catalogo", tags=["catalogo"])
 
 NOVEDADES = [
@@ -35,14 +42,6 @@ NOVEDADES = [
     ("peliculas_populares", "Películas populares"),
     ("series_populares", "Series populares"),
 ]
-
-
-class TemporadaFicha(BaseModel):
-    numero: int
-    nombre: str | None = None
-    episodios: int = 0
-    fecha_emision: date | None = None
-    estado: str = "no_disponible"
 
 
 class Ficha(ResultadoBusqueda):
@@ -187,6 +186,56 @@ async def poner_mapa(
     return {"mapa": mapa, "texto": mapa.a_texto()}
 
 
+async def _fila(s: AsyncSession, tipo: TipoObra, tmdb_id: int) -> m.Obra | None:
+    return (await s.execute(select(m.Obra).where(m.Obra.tipo == tipo.value, m.Obra.tmdb_id == tmdb_id))).scalar_one_or_none()
+
+
+async def vista_serie(s: AsyncSession, cat: Catalogo, obra: Obra, fila: m.Obra | None
+                      ) -> list[EpisodioFicha] | None:
+    """Episodios numerados como se muestran (oficiales si hay mapa). None = sin mapa posible
+    y fuera de la biblioteca: las temporadas son las de TMDB y los episodios se piden por temporada."""
+    eps = await episodios_bd(s, fila.id) if fila is not None else []
+    mapa: MapaTemporadas | None = None
+    if fila is not None and fila.mapa_temporadas:
+        mapa = MapaTemporadas.model_validate(fila.mapa_temporadas)
+    elif puede_tener_mapa(obra):
+        # Fuera de la biblioteca, o importada sin mapa: se calcula al vuelo (TMDB va cacheado).
+        temps = await temporadas_tmdb(cat, obra)
+        try:
+            mapa = await calcular_mapa(cat, obra, temps)
+        except Exception as e:  # noqa: BLE001 - la ficha sale igual, con temporadas TMDB
+            log.warning("mapa de temporadas %s: %s", obra.tmdb_id, e)
+        if fila is not None and mapa is not None:
+            fila.mapa_temporadas = mapa.model_dump()
+            await s.commit()
+        if not eps:
+            eps = episodios_tmdb(temps)
+    if not eps:
+        return None
+    return numerar(eps, mapa)
+
+
+@router.get("/serie/{tmdb_id}/episodios", response_model=list[EpisodioFicha])
+async def episodios(
+    tmdb_id: int, temporada: int = Query(ge=0),
+    actor: Actor = Depends(requiere("lectura")),
+    s: AsyncSession = Depends(get_sesion),
+    cat: Catalogo = Depends(get_catalogo),
+):
+    """Episodios de una temporada tal como sale en la ficha (oficial si hay mapa)."""
+    try:
+        obra = await cat.obra(TipoObra.SERIE, tmdb_id)
+    except NoEncontrado as e:
+        raise no_encontrado("serie en TMDB") from e
+    eps = await vista_serie(s, cat, obra, await _fila(s, TipoObra.SERIE, tmdb_id))
+    if eps is None:
+        try:
+            eps = numerar(episodios_tmdb([await cat.temporada(tmdb_id, temporada)]), None)
+        except NoEncontrado as e:
+            raise no_encontrado("temporada") from e
+    return [e for e in eps if e.temporada == temporada]
+
+
 @router.get("/serie/{tmdb_id}/temporada/{numero}", response_model=Temporada)
 async def temporada(
     tmdb_id: int, numero: int,
@@ -210,16 +259,23 @@ async def ficha(
         obra = await cat.obra(tipo, tmdb_id)
     except NoEncontrado as e:
         raise no_encontrado("obra en TMDB") from e
-    est = (await estados(s, [(tipo, tmdb_id)], por_temporada=True)).get((tipo, tmdb_id))
+    est = (await estados(s, [(tipo, tmdb_id)])).get((tipo, tmdb_id))
     datos = obra.model_dump(exclude={"temporadas", "sinopsis", "fecha", "estado"})
     f = Ficha(
         **datos, resumen=obra.sinopsis, fecha_estreno=obra.fecha, estado_tmdb=obra.estado,
         en_emision=obra.estado in ("Returning Series", "In Production"),
-        temporadas=[TemporadaFicha(numero=t.numero, nombre=t.nombre, episodios=t.num_episodios,
-                                   fecha_emision=t.fecha_emision,
-                                   estado=(est.por_temporada or {}).get(t.numero, est.estado) if est else "no_disponible")
-                    for t in obra.temporadas],
     )
+    if tipo == TipoObra.SERIE:
+        eps = await vista_serie(s, cat, obra, await _fila(s, tipo, tmdb_id))
+        if eps is not None:
+            hay_mapa = any(e.temporada != e.tmdb_temporada or e.numero != e.tmdb_numero for e in eps)
+            nombres = None if hay_mapa else {t.numero: t.nombre for t in obra.temporadas}
+            f.temporadas = agrupar(eps, nombres)
+        else:
+            base = est.estado if est else "no_disponible"
+            f.temporadas = [TemporadaFicha(numero=t.numero, nombre=t.nombre, episodios=t.num_episodios,
+                                           fecha_emision=t.fecha_emision, estado=base, tmdb_temporadas=[t.numero])
+                            for t in obra.temporadas]
     if est:
         f.obra_id, f.estado, f.peticion_id, f.en_biblioteca = est.obra_id, est.estado, est.peticion_id, True
     return f

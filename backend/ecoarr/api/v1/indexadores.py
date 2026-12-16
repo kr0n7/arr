@@ -37,6 +37,24 @@ async def listar(_: Actor = Depends(requiere("lectura")), s: AsyncSession = Depe
     return [_out(i) for i in (await s.execute(select(Indexador).order_by(Indexador.prioridad, Indexador.id))).scalars()]
 
 
+# Tipos que sabe construir la fábrica, con lo que necesita la GUI para el alta.
+TIPOS = [
+    {"tipo": "hdolimpo", "nombre": "HD-Olimpo (API UNIT3D)", "url_base": "https://hd-olimpo.club/",
+     "secreto_ref": "hdolimpo", "claves": ["token"]},
+    {"tipo": "puntotorrent", "nombre": "PuntoTorrent (login web)", "url_base": "https://xbt.puntotorrent.com/",
+     "secreto_ref": "puntotorrent", "claves": ["usuario", "password"]},
+    {"tipo": "manual", "nombre": "Web con plantilla (ajustes.plantilla)", "url_base": "",
+     "secreto_ref": None, "claves": ["usuario", "password"]},
+]
+
+
+@router.get("/tipos")
+async def tipos(_: Actor = Depends(requiere("lectura"))):
+    from ecoarr.indexadores.fabrica import TIPOS as FABRICA
+    return [{**t, "secreto_presente": bool(t["secreto_ref"]) and secretos.existe(t["secreto_ref"])}
+            for t in TIPOS if t["tipo"] in FABRICA]
+
+
 @router.post("", response_model=IndexadorOut, status_code=201)
 async def crear(datos: IndexadorCrear, _: Actor = Depends(requiere("admin")), s: AsyncSession = Depends(get_sesion)):
     d = datos.model_dump(exclude={"presupuestos"}, mode="json")

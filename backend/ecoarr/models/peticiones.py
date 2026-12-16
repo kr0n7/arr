@@ -30,6 +30,8 @@ class Peticion(ConId, Base):
     obra: Mapped[Obra] = relationship(lazy="joined")
     usuario: Mapped[Usuario | None] = relationship(foreign_keys=[usuario_id], lazy="joined")
     temporadas: Mapped[list["PeticionTemporada"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+    # Si hay episodios, la petición se limita a ellos (numeración TMDB); si no, temporadas completas.
+    episodios: Mapped[list["PeticionEpisodio"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
 
 
 class PeticionTemporada(Base):
@@ -39,4 +41,17 @@ class PeticionTemporada(Base):
     peticion_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("peticiones.peticion.id", ondelete="CASCADE"), primary_key=True
     )
+    numero: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
+class PeticionEpisodio(Base):
+    """Episodio pedido suelto, en numeración TMDB (temporada, número): no depende de que
+    la obra tenga ya sus episodios sincronizados al crear la petición."""
+    __tablename__ = "peticion_episodio"
+    __table_args__ = {"schema": "peticiones"}
+
+    peticion_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("peticiones.peticion.id", ondelete="CASCADE"), primary_key=True
+    )
+    temporada: Mapped[int] = mapped_column(Integer, primary_key=True)
     numero: Mapped[int] = mapped_column(Integer, primary_key=True)

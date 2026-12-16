@@ -200,3 +200,32 @@ async def test_torrent_duplicado_es_ajeno_y_nunca_se_quita(sesion, monkeypatch, 
     assert f.ruta == str(video) and f.inodo == video.stat().st_ino  # registrado en su sitio, sin hardlink
     assert video.stat().st_nlink == 1
     assert (await sesion.get(Peticion, p_id)).estado == "disponible"
+
+
+async def test_peticion_de_episodios_sueltos_solo_busca_esos(sesion, red):
+    """Petición con episodios (numeración TMDB): el motor no intenta el resto de la temporada."""
+    from datetime import date
+
+    from ecoarr.indexadores.trabajos import procesar
+    from ecoarr.models import Episodio, PeticionEpisodio, PeticionTemporada, Temporada
+
+    red("Otra Cosa S05E09 1080p WEB-DL Castellano")  # nada casa: queda en sin_resultado
+    obra = Obra(tmdb_id=1399, tipo="serie", titulo="Juego de tronos", titulo_original="Game of Thrones", anio=2011)
+    obra.alias = [Alias(titulo="Juego de tronos", titulo_normalizado="juego de tronos", idioma="es", origen="tmdb_titulo")]
+    sesion.add(obra)
+    idx = Indexador(nombre="HD-Olimpo", tipo="hdolimpo", url_base="https://hd-olimpo.club/", secreto_ref="hdolimpo")
+    idx.presupuestos = [Presupuesto(ventana_segundos=86400, max_consultas=300, max_grabs=10, intervalo_min_segundos=0)]
+    sesion.add_all([idx, Ajuste(clave="indexadores.prowlarr_user_agent", valor=UA)])
+    await sesion.flush()
+    t = Temporada(obra_id=obra.id, numero=1)
+    sesion.add(t)
+    await sesion.flush()
+    sesion.add_all([Episodio(obra_id=obra.id, temporada_id=t.id, numero=n, fecha_emision=date(2011, 4, n))
+                    for n in (1, 2, 3)])
+    p = Peticion(obra_id=obra.id, estado="aprobada")
+    p.temporadas = [PeticionTemporada(numero=1)]
+    p.episodios = [PeticionEpisodio(temporada=1, numero=2)]
+    sesion.add(p)
+    await sesion.commit()
+    res = await procesar(_ctx("peticiones.procesar"), {"peticion_id": p.id})
+    assert res["enviadas"] == 0 and res["sin_resultado"] == ["S01E02"], res

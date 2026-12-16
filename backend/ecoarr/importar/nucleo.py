@@ -36,6 +36,7 @@ from ecoarr.catalogo.trabajos import sincronizar_obra
 from ecoarr.descargas.importacion import dentro_de, ficheros_video
 from ecoarr.descargas.trabajos import calidad_de
 from ecoarr.indexadores.gobernador import PRESUPUESTO_DEFECTO
+from ecoarr.models.peticiones import ESTADOS_ACTIVOS
 from ecoarr.models import (
     Descarga, Episodio, Fichero, Indexador, Obra, Peticion, PeticionTemporada, Presupuesto, Temporada, Usuario,
 )
@@ -58,7 +59,7 @@ DEFINICIONES = {
 
 # MediaRequestStatus de Seerr -> estado de petición
 ESTADOS_SEERR = {1: "pendiente", 2: "aprobada", 3: "rechazada", 4: "fallida", 5: "disponible"}
-MEDIA_DISPONIBLE = 5
+MEDIA_EN_BIBLIOTECA = (4, 5)  # MediaStatus de Seerr: parcialmente disponible, disponible
 
 
 @dataclass
@@ -98,7 +99,7 @@ class Informe:
     indexadores: list[dict] = field(default_factory=list)
     secretos: list[str] = field(default_factory=list)  # claves escritas, nunca valores
     usuarios: list[dict] = field(default_factory=list)
-    peticiones: dict = field(default_factory=lambda: {"leidas": 0, "nuevas": 0, "existentes": 0, "sin_obra": 0})
+    peticiones: dict = field(default_factory=lambda: {"leidas": 0, "nuevas": 0, "existentes": 0, "sin_obra": 0, "corregidas": 0})
     descargas_adoptadas: list[dict] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
 
@@ -557,6 +558,18 @@ class Importador:
             fh.write("\n".join(lineas) + "\n")
         os.chmod(p, 0o600)
 
+    async def _estado_peticion(self, p: f.PeticionSeerr, obra: Obra) -> str:
+        """Seerr deja las peticiones en «aprobada» para siempre aunque la obra ya esté
+        (solo las versiones nuevas usan «completada»). Aprobada + media disponible o
+        parcialmente disponible, o con ficheros ya importados = histórica: «disponible»."""
+        estado = ESTADOS_SEERR.get(p.estado, "pendiente")
+        if estado == "aprobada":
+            if p.estado_media in MEDIA_EN_BIBLIOTECA:
+                return "disponible"
+            if (await self.s.execute(select(Fichero.id).where(Fichero.obra_id == obra.id).limit(1))).first():
+                return "disponible"
+        return estado
+
     async def peticiones(self, lista: list[f.PeticionSeerr]) -> None:
         for p in lista:
             self.inf.peticiones["leidas"] += 1
@@ -569,16 +582,19 @@ class Importador:
                 self._no_casada("seerr", f"{tipo} tmdb {p.tmdb_id}", "", str(e), tmdb_id=p.tmdb_id)
                 continue
             usuario_id = self._usuarios.get(p.usuario_id) if p.usuario_id else None
-            existe = (await self.s.execute(select(Peticion.id).where(
+            estado = await self._estado_peticion(p, obra)
+            existe = (await self.s.execute(select(Peticion).where(
                 Peticion.obra_id == obra.id,
                 Peticion.usuario_id.is_(None) if usuario_id is None else Peticion.usuario_id == usuario_id,
-            ))).scalar_one_or_none()
+            ))).scalars().first()
             if existe:
+                # Reproceso: corrige las importadas que quedaron «aprobada» aunque ya estaban en la biblioteca.
+                if (existe.motivo or "").startswith("Importada de Seerr") and existe.estado in ESTADOS_ACTIVOS \
+                        and estado == "disponible":
+                    existe.estado = "disponible"
+                    self.inf.peticiones["corregidas"] += 1
                 self.inf.peticiones["existentes"] += 1
                 continue
-            estado = ESTADOS_SEERR.get(p.estado, "pendiente")
-            if estado == "aprobada" and p.estado_media == MEDIA_DISPONIBLE:
-                estado = "disponible"
             fila = Peticion(obra_id=obra.id, usuario_id=usuario_id, estado=estado,
                             motivo=f"Importada de Seerr (#{p.id})")
             if p.creada:
@@ -646,7 +662,7 @@ def resumen(inf: Informe) -> str:
         l.append(f"Usuario {u['usuario']} (Seerr {u['seerr']}): {u['resultado']}")
     q = inf.peticiones
     l.append(f"Peticiones: {q['leidas']} leídas, {q['nuevas']} nuevas, {q['existentes']} ya estaban, "
-             f"{q['sin_obra']} sin obra")
+             f"{q['sin_obra']} sin obra, {q['corregidas']} corregidas a disponible")
     l.append(f"Descargas en curso adoptadas (ajenas, nunca se quitan): {len(inf.descargas_adoptadas)}")
     d = inf.disco
     if d["vistos"]:

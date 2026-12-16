@@ -1,6 +1,6 @@
 import type {
-	Descarga, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, Paginado, Peticion,
-	PresupuestoUso, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Yo
+	Descarga, EpisodioFicha, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, Peticion,
+	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Yo
 } from './tipos.ts';
 
 export class ApiError extends Error {
@@ -25,6 +25,7 @@ export interface Api {
 	novedades(): Promise<Seccion[]>;
 	buscar(q: string, tipo?: TipoObra): Promise<Paginado<ItemCatalogo>>;
 	ficha(tipo: TipoObra, tmdbId: number): Promise<Ficha>;
+	episodios(tmdbId: number, temporada: number): Promise<EpisodioFicha[]>;
 	// peticiones
 	peticiones(filtro?: { estado?: string }): Promise<Paginado<Peticion>>;
 	peticion(id: number): Promise<Peticion>;
@@ -35,6 +36,13 @@ export interface Api {
 	eventos(filtro: { obra_id?: number; tipo?: string }): Promise<Paginado<Evento>>;
 	indexadores(): Promise<Paginado<Indexador>>;
 	presupuestos(indexadorId: number): Promise<PresupuestoUso[]>;
+	// indexadores (admin)
+	tiposIndexador(): Promise<TipoIndexador[]>;
+	crearIndexador(i: NuevoIndexador): Promise<Indexador>;
+	editarIndexador(id: number, cambios: Partial<NuevoIndexador>): Promise<Indexador>;
+	borrarIndexador(id: number): Promise<void>;
+	probarIndexador(id: number): Promise<{ id: number; estado: string }>;
+	ponerPresupuestos(id: number, p: PresupuestoIn[]): Promise<PresupuestoUso[]>;
 }
 
 const qs = (o: Record<string, unknown>) => {
@@ -84,6 +92,7 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 		novedades: () => get('/catalogo/novedades'),
 		buscar: (q, tipo) => get(`/catalogo/buscar${qs({ q, tipo })}`),
 		ficha: (tipo, id) => get(`/catalogo/${tipo}/${id}`),
+		episodios: (id, temporada) => get(`/catalogo/serie/${id}/episodios${qs({ temporada })}`),
 
 		peticiones: (f = {}) => get(`/peticiones${qs({ ...f, limite: 200 })}`),
 		peticion: (id) => get(`/peticiones/${id}`),
@@ -97,6 +106,12 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 			const items = await get<Indexador[]>('/indexadores');
 			return { items, total: items.length, limite: items.length, desplazamiento: 0 };
 		},
-		presupuestos: (id) => get(`/indexadores/${id}/presupuestos`)
+		presupuestos: (id) => get(`/indexadores/${id}/presupuestos`),
+		tiposIndexador: () => get('/indexadores/tipos'),
+		crearIndexador: (i) => req('POST', '/indexadores', i),
+		editarIndexador: (id, c) => req('PATCH', `/indexadores/${id}`, c),
+		borrarIndexador: (id) => req('DELETE', `/indexadores/${id}`),
+		probarIndexador: (id) => req('POST', `/indexadores/${id}/probar`),
+		ponerPresupuestos: (id, p) => req('PUT', `/indexadores/${id}/presupuestos`, p)
 	};
 }

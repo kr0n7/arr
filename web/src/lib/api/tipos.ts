@@ -51,7 +51,8 @@ export interface TokenCreado extends Token {
 /* ---------- Catálogo (/api/v1/catalogo/*, docs/CATALOGO.md, rama claude/project-thread-3lxlh7) ---------- */
 
 /** Estado del título en la biblioteca local, calculado por el backend. */
-export type EstadoBiblioteca = 'no_disponible' | 'pedido' | 'descargando' | 'parcial' | 'disponible';
+/** vigilado = la sigue Eco ARR (o la seguía Sonarr/Radarr) sin que nadie la haya pedido. */
+export type EstadoBiblioteca = 'no_disponible' | 'vigilado' | 'pedido' | 'descargando' | 'parcial' | 'disponible';
 
 export interface ItemCatalogo {
 	tmdb_id: number;
@@ -77,12 +78,32 @@ export interface Seccion {
 	items: ItemCatalogo[];
 }
 
-export interface TemporadaFicha {
+/** Episodio como sale en la ficha: numeración oficial si la serie tiene mapa de temporadas;
+ * tmdb_temporada/tmdb_numero es lo que se manda al pedirlo. */
+export interface EpisodioFicha {
+	temporada: number;
 	numero: number;
+	tmdb_temporada: number;
+	tmdb_numero: number;
+	absoluto: number | null;
+	titulo: string | null;
+	fecha_emision: string | null;
+	estado: EstadoBiblioteca;
+}
+
+export interface TemporadaFicha {
+	numero: number; // oficial si hay mapa (la boticaria: 3 aunque TMDB tenga 1)
 	nombre: string;
 	episodios: number;
 	fecha_emision: string | null;
 	estado: EstadoBiblioteca;
+	tmdb_temporadas: number[];
+	lista: EpisodioFicha[]; // vacía = cargar con api.episodios()
+}
+
+export interface EpisodioRef {
+	temporada: number; // numeración TMDB
+	numero: number;
 }
 
 export interface Ficha extends ItemCatalogo {
@@ -119,6 +140,7 @@ export interface Peticion {
 	estado: EstadoPeticion;
 	motivo: string | null;
 	temporadas: number[]; // [] = película o serie completa
+	episodios?: EpisodioRef[]; // sueltos (numeración TMDB)
 	creada: string;
 	actualizada: string;
 	aprobada_por: number | null;
@@ -130,7 +152,8 @@ export interface Peticion {
 export interface NuevaPeticion {
 	tmdb_id: number;
 	tipo: TipoObra;
-	temporadas?: number[];
+	temporadas?: number[]; // temporadas TMDB completas
+	episodios?: EpisodioRef[]; // episodios sueltos (numeración TMDB)
 }
 
 /* ---------- Descargas, eventos, indexadores ---------- */
@@ -165,12 +188,48 @@ export interface Evento {
 	fecha: string;
 }
 
+export type PerfilHuella = 'automatismo' | 'usuario' | 'ecoarr';
+
+export interface PresupuestoIn {
+	ventana_segundos: number;
+	max_consultas: number | null;
+	max_grabs: number | null;
+	intervalo_min_segundos: number;
+}
+
 export interface Indexador {
 	id: number;
 	nombre: string;
 	tipo: string;
 	activo: boolean;
 	prioridad: number;
+	url_base?: string;
+	secreto_ref?: string | null;
+	secreto_presente?: boolean;
+	perfil_huella?: PerfilHuella;
+	ajustes?: Record<string, unknown>;
+	presupuestos?: (PresupuestoIn & { id: number })[];
+}
+
+export interface NuevoIndexador {
+	nombre: string;
+	tipo: string;
+	url_base: string;
+	secreto_ref: string | null;
+	perfil_huella: PerfilHuella;
+	prioridad: number;
+	activo: boolean;
+	ajustes?: Record<string, unknown>;
+	presupuestos?: PresupuestoIn[];
+}
+
+export interface TipoIndexador {
+	tipo: string;
+	nombre: string;
+	url_base: string;
+	secreto_ref: string | null;
+	claves: string[];
+	secreto_presente: boolean;
 }
 
 export interface PresupuestoUso {

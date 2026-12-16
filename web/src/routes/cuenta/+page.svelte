@@ -54,6 +54,11 @@
 		<button class="boton secundario" onclick={salir}>Cerrar sesión</button>
 	</section>
 
+	<a class="tarjeta fila enlace" href="/indexadores">
+		<div><strong>Indexadores</strong><div class="tenue pequeno">{data.yo?.rol === 'admin' ? 'Añadir, quitar, parar y ajustar límites' : 'Ver límites y uso'}</div></div>
+		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
+	</a>
+
 	<section class="tarjeta">
 		<h2>Tokens de API</h2>
 		<p class="tenue pequeno">Para scripts, Home Assistant o ECO: cabecera <code>Authorization: Bearer eco_…</code>. El token se muestra una sola vez.</p>
@@ -103,6 +108,7 @@
 	.tarjeta { background: var(--superficie); border-radius: 14px; padding: 14px; margin-bottom: 12px; display: grid; gap: 12px; max-width: 720px; }
 	.fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 	.tarjeta.fila { display: flex; }
+	.enlace { color: inherit; }
 	.pequeno { font-size: 12.5px; margin: 0; }
 	.error { color: var(--error); }
 	code { font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }

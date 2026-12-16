@@ -46,7 +46,7 @@ async def test_actualizar_pelicula_y_buscar_por_alias(admin, tmdb_falso):
     # pg_trgm sobre alias: «ESDLA» solo existe como alias, TMDB no lo encuentra.
     r = await admin.get("/api/v1/catalogo/buscar", params={"q": "esdla la comunidad"})
     item = r.json()["items"][0]
-    assert item["tmdb_id"] == 120 and item["obra_id"] == oid and item["estado"] == "pedido"
+    assert item["tmdb_id"] == 120 and item["obra_id"] == oid and item["estado"] == "vigilado"
     # GET /obras?q= del núcleo usa la misma normalización.
     r = await admin.get("/api/v1/obras", params={"q": "senor de los anillos"})
     assert r.json()["total"] == 1
@@ -73,7 +73,7 @@ async def test_boticaria_mapa_desde_grupo_tmdb(admin, tmdb_falso):
                                 .order_by(m.Episodio.numero))).all()
     assert [a for _, a in abs_] == [1, 2, 3, 4, 5, 6]
     f = (await admin.get("/api/v1/catalogo/serie/220542")).json()
-    assert f["anime"] and f["en_emision"] and f["estado"] == "pedido"
+    assert f["anime"] and f["en_emision"] and f["estado"] == "vigilado"
 
 
 async def test_mapa_manual_gana_y_valida(admin, usuario, tmdb_falso):
@@ -127,3 +127,59 @@ async def test_peticion_rellena_la_ficha_sin_worker(admin, tmdb_falso):
     assert obra["titulo"].startswith("El señor de los anillos") and obra["anio"] == 2001
     r = await admin.post("/api/v1/peticiones", json={"tmdb_id": 999999, "tipo": "pelicula"})
     assert r.status_code == 404
+
+
+async def test_ficha_boticaria_con_temporadas_oficiales_y_episodios(admin, tmdb_falso):
+    # Fuera de la biblioteca: el mapa se calcula al vuelo desde el grupo «Seasons».
+    f = (await admin.get("/api/v1/catalogo/serie/220542")).json()
+    assert [(t["numero"], t["episodios"]) for t in f["temporadas"]] == [(1, 2), (2, 2), (3, 2), (0, 1)]
+    t2 = f["temporadas"][1]
+    assert t2["nombre"] == "Temporada 2" and t2["tmdb_temporadas"] == [1]
+    assert [(e["numero"], e["tmdb_temporada"], e["tmdb_numero"]) for e in t2["lista"]] == [(1, 1, 3), (2, 1, 4)]
+    # En la biblioteca: episodios de la BD con su estado.
+    oid, _ = await _obra(admin, 220542, "serie")
+    async with db.fabrica()() as s:
+        ep = (await s.execute(select(m.Episodio).join(m.Temporada)
+                              .where(m.Temporada.numero == 1, m.Episodio.numero == 3))).scalar_one()
+        s.add(b.Fichero(obra_id=oid, episodio_id=ep.id, ruta="/series/boticaria/S02E01.mkv"))
+        await s.commit()
+    f = (await admin.get("/api/v1/catalogo/serie/220542")).json()
+    t2 = f["temporadas"][1]
+    assert [e["estado"] for e in t2["lista"]] == ["disponible", "vigilado"] and t2["estado"] == "parcial"
+    assert f["temporadas"][0]["estado"] == "vigilado" and f["estado"] == "parcial"
+    r = await admin.get("/api/v1/catalogo/serie/220542/episodios", params={"temporada": 3})
+    assert [(e["temporada"], e["numero"], e["tmdb_numero"]) for e in r.json()] == [(3, 1, 5), (3, 2, 6)]
+
+
+async def test_episodios_sin_mapa_por_temporada_tmdb(admin, tmdb_falso):
+    f = (await admin.get("/api/v1/catalogo/serie/1000")).json()
+    assert [t["numero"] for t in f["temporadas"]] == [0, 1] and f["temporadas"][1]["lista"] == []
+    r = await admin.get("/api/v1/catalogo/serie/1000/episodios", params={"temporada": 1})
+    assert [(e["temporada"], e["numero"]) for e in r.json()] == [(1, 1), (1, 2)]
+
+
+async def test_pedir_episodios_sueltos_vigila_solo_eso(admin, tmdb_falso):
+    r = await admin.post("/api/v1/peticiones", json={
+        "tmdb_id": 220542, "tipo": "serie", "episodios": [{"temporada": 1, "numero": 3}, {"temporada": 1, "numero": 4}]})
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert p["temporadas"] == [1] and p["episodios"] == [{"temporada": 1, "numero": 3}, {"temporada": 1, "numero": 4}]
+    async with db.fabrica()() as s:
+        vig = dict((await s.execute(select(m.Episodio.numero, m.Episodio.vigilado).join(m.Temporada)
+                                    .where(m.Temporada.numero == 1))).all())
+    assert vig == {1: False, 2: False, 3: True, 4: True, 5: False, 6: False}
+    f = (await admin.get("/api/v1/catalogo/serie/220542")).json()
+    assert f["estado"] == "pedido"
+    estados = {t["numero"]: t["estado"] for t in f["temporadas"]}
+    assert estados[2] == "pedido" and estados[1] == "no_disponible" and estados[3] == "no_disponible"
+
+
+async def test_estado_serie_sin_vigilar_con_ficheros_y_sin_casar(admin, tmdb_falso):
+    oid, _ = await _obra(admin, 220542, "serie")
+    async with db.fabrica()() as s:
+        o = await s.get(m.Obra, oid)
+        o.vigilada = False
+        s.add(b.Fichero(obra_id=oid, ruta="/series/boticaria/raro.mkv"))  # sin casar con episodio
+        await s.commit()
+    f = (await admin.get("/api/v1/catalogo/serie/220542")).json()
+    assert f["estado"] == "parcial"  # antes salía «pedido»
