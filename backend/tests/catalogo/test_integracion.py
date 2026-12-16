@@ -118,3 +118,12 @@ async def test_sin_token_tmdb_503_y_tmdb_caido_502(admin, monkeypatch):
     monkeypatch.setattr(api_catalogo, "cliente_tmdb", lambda: cliente)
     r = await admin.get("/api/v1/catalogo/buscar", params={"q": "algo"})
     assert r.status_code == 502 and r.json()["codigo"] == "servicio_externo"
+
+
+async def test_peticion_rellena_la_ficha_sin_worker(admin, tmdb_falso):
+    r = await admin.post("/api/v1/peticiones", json={"tmdb_id": 120, "tipo": "pelicula"})
+    assert r.status_code == 201, r.text
+    obra = r.json()["obra"]
+    assert obra["titulo"].startswith("El señor de los anillos") and obra["anio"] == 2001
+    r = await admin.post("/api/v1/peticiones", json={"tmdb_id": 999999, "tipo": "pelicula"})
+    assert r.status_code == 404

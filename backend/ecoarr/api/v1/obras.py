@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -13,7 +15,31 @@ from ecoarr.schemas.catalogo import ObraCrear, ObraDetalle, ObraEditar, ObraOut,
 from ecoarr.schemas.comun import Pagina, Paginacion
 from ecoarr.texto import normalizar
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/obras", tags=["obras"])
+
+
+async def _rellenar_ficha(s: AsyncSession, o: Obra) -> None:
+    """Título, año, póster y alias desde TMDB al momento, para no depender del worker.
+    404 si TMDB no conoce la obra; cualquier otro fallo (sin token, TMDB caído) se deja al
+    trabajo catalogo.actualizar_obra, que además trae temporadas y episodios."""
+    try:
+        from ecoarr.catalogo.dependencias import cliente_tmdb
+        from ecoarr.catalogo.modelos import TipoObra as TipoCatalogo
+        from ecoarr.catalogo.repositorio import guardar_obra
+        from ecoarr.catalogo.servicio import AliasEnMemoria, Catalogo
+        from ecoarr.catalogo.tmdb import NoEncontrado
+    except ModuleNotFoundError:
+        return
+    try:
+        ficha = await Catalogo(cliente_tmdb(), AliasEnMemoria()).obra(TipoCatalogo(o.tipo), o.tmdb_id)
+    except NoEncontrado:
+        raise no_encontrado("obra en TMDB") from None
+    except Exception as e:  # noqa: BLE001
+        log.warning("ficha TMDB %s/%s al crear la obra: %s", o.tipo, o.tmdb_id, e)
+        return
+    await guardar_obra(s, o, ficha)
+    await s.flush()
 
 
 async def crear_obra(s: AsyncSession, tmdb_id: int, tipo: str, *, vigilada: bool = True, raiz: str | None = None,
@@ -25,6 +51,7 @@ async def crear_obra(s: AsyncSession, tmdb_id: int, tipo: str, *, vigilada: bool
     o = Obra(tmdb_id=tmdb_id, tipo=tipo, titulo="", vigilada=vigilada, raiz=raiz, perfil_id=perfil_id, ids_externos={})
     s.add(o)
     await s.flush()
+    await _rellenar_ficha(s, o)
     await encolar(s, "catalogo.actualizar_obra", {"obra_id": o.id}, clave_unica=f"obra:{o.id}", commit=False)
     return o, True
 
@@ -67,6 +94,7 @@ async def crear(datos: ObraCrear, _: Actor = Depends(requiere("admin")), s: Asyn
         await s.commit()
     except IntegrityError:
         raise ErrorApi(409, "la obra ya está en la biblioteca o el perfil no existe") from None
+    await s.refresh(o)
     await s.refresh(o, ["alias"])
     return o
 
