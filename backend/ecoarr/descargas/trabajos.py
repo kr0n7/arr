@@ -179,7 +179,8 @@ async def _importar(s, d: Descarga, t, release: Release | None, mapeo: MapeoRuta
         if seccion:
             for carpeta_dest in secciones:
                 try:
-                    await plex.refrescar(plex_cfg["url"], str(secreto("plex.token")), int(seccion), carpeta_dest)
+                    await plex.refrescar(plex_cfg["url"], str(secreto("plex.token")), int(seccion),
+                                        plex.ruta_para_plex(carpeta_dest, plex_cfg.get("rutas")))
                 except Exception as e:  # Plex caído no bloquea la importación
                     eventos.registrar(s, "plex_error", f"Plex: {e}", nivel="aviso", obra_id=obra.id)
 

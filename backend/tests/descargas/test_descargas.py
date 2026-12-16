@@ -164,3 +164,13 @@ def test_ajena_nunca_se_quita_y_no_se_borra_fuera_de_downloads():
     assert not dentro_de("/volume1/plex/Peliculas/Disney", "/volume1/plex/downloads")
     assert not dentro_de("/volume1/plex/downloads/../Peliculas", "/volume1/plex/downloads")
     assert not dentro_de("/volume1/plex/downloads2", "/volume1/plex/downloads")
+
+
+def test_ruta_para_plex():
+    from ecoarr.descargas.plex import ruta_para_plex
+
+    rutas = {"local": "/volume1/plex", "remota": "/data"}
+    assert ruta_para_plex("/volume1/plex/Series/Boticaria/Season 01", rutas) == "/data/Series/Boticaria/Season 01"
+    assert ruta_para_plex("/volume1/plex", rutas) == "/data"
+    assert ruta_para_plex("/volume1/plexotro/x", rutas) == "/volume1/plexotro/x"
+    assert ruta_para_plex("/volume1/plex/Peliculas/X", None) == "/volume1/plex/Peliculas/X"

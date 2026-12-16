@@ -40,6 +40,10 @@ RUN tar -C / -Jxpf /tmp/s6-overlay-noarch.tar.xz \
     && case "${TARGETARCH:-amd64}" in arm64) a=aarch64;; *) a=x86_64;; esac \
     && tar -C / -Jxpf /tmp/s6-overlay-$a.tar.xz && rm /tmp/s6-overlay-*.tar.xz
 
+# ffprobe: subtitulos.buscar sondea el audio y los subtítulos de cada fichero importado.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/* && ffprobe -version | head -n1
+
 RUN groupadd -g 1000 ecoarr && useradd -u 1000 -g ecoarr -G postgres -M -d /app -s /usr/sbin/nologin ecoarr
 
 COPY docker/s6-rc.d /etc/s6-overlay/s6-rc.d

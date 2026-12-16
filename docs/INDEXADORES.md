@@ -45,7 +45,7 @@ Prueba real (15-12-2026, desde la NAS, una vez, con OK de Javi): 3 peticiones HT
 
 Secretos (`ecoarr.toml`): `[hdolimpo] token`, `[puntotorrent] usuario/password`, `[unionfansub] usuario/password`, `[transmission] password` (url/usuario opcionales: defecto en `ECOARR_TRANSMISSION_URL/USUARIO`), `[plex] token`, `[opensubtitles] usuario/password`.
 
-Ajustes (`sistema.ajuste`, defectos en `ecoarr/ajustes_app.py`): `indexadores.prowlarr_user_agent`, `descargas.carpeta`, `descargas.categorias`, `descargas.mapeo_rutas`, `descargas.quitar_tras_seed`, `seed.regla`, `importacion.raices`, `importacion.formatos`, `plex` (`{"url", "secciones": {"pelicula", "serie"}}`), `subtitulos.proveedores`, `decision.duracion_defecto_min`.
+Ajustes (`sistema.ajuste`, defectos en `ecoarr/ajustes_app.py`): `indexadores.prowlarr_user_agent`, `descargas.carpeta`, `descargas.categorias`, `descargas.mapeo_rutas`, `descargas.quitar_tras_seed`, `seed.regla`, `importacion.raices`, `importacion.formatos`, `plex` (por defecto `null`, sin aviso: Plex detecta los cambios solo; si se activa, `{"url", "secciones": {"pelicula", "serie"}, "rutas": {"local": "/volume1/plex", "remota": "/data"}}`, porque Plex ve `/data` y Eco ARR manda `/volume1/plex`), `subtitulos.proveedores`, `decision.duracion_defecto_min`.
 
 ## Decisión
 
