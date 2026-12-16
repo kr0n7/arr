@@ -126,7 +126,8 @@ Tres sitios, cada uno para una cosa:
 | `ECOARR_AUTOAPROBAR` | `0` | `1`: las peticiones de usuarios normales nacen aprobadas |
 | `ECOARR_ADMIN_USUARIO` / `ECOARR_ADMIN_PASSWORD` | — | Crea el primer admin si no hay usuarios |
 | `ECOARR_SESION_DIAS` | `30` | Caducidad de la sesión sin uso |
-| `ECOARR_LOGIN_MAX_FALLOS` / `ECOARR_LOGIN_VENTANA_MIN` | `5` / `15` | Límite de intentos de login por usuario+IP |
+| `ECOARR_LOGIN_MAX_FALLOS` / `ECOARR_LOGIN_VENTANA_MIN` | `5` / `15` | Límite de intentos de login por usuario+IP (y 4× ese número por usuario desde cualquier IP) |
+| `ECOARR_PROXIES_CONFIANZA` | `127.0.0.1` | IPs de proxies inversos cuyo `X-Forwarded-For` se acepta (p. ej. la del proxy de DSM) |
 | `TZ` | — | Zona horaria (`Europe/Madrid`) |
 
 ### Fichero de secretos
