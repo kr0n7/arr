@@ -14,7 +14,7 @@ from ecoarr.models import Descarga, Episodio, Indexador, Fichero, Obra, Peticion
 from ecoarr.secretos import secreto
 
 from . import plex
-from .importacion import DestinoObra, ErrorImportacion, MapeoRutas, ficheros_video, importar
+from .importacion import DestinoObra, ErrorImportacion, MapeoRutas, carpeta_existente, ficheros_video, importar
 from .seed import ReglaSeed
 from .seguimiento import ACTIVOS, siguiente_paso
 from .transmission import ErrorTransmission
@@ -122,8 +122,10 @@ async def _importar(s, d: Descarga, t, release: Release | None, mapeo: MapeoRuta
         temporada, episodios = temp.numero, [ep.numero]
     elif parseo.get("temporadas"):
         temporada = parseo["temporadas"][0]
-    destino = DestinoObra(obra.tipo, obra.raiz or raices[obra.tipo], obra.titulo, obra.anio, obra.tmdb_id,
-                          temporada, episodios)
+    raiz = obra.raiz or raices[obra.tipo]
+    rutas = list((await s.execute(select(Fichero.ruta).where(Fichero.obra_id == obra.id))).scalars())
+    destino = DestinoObra(obra.tipo, raiz, obra.titulo, obra.anio, obra.tmdb_id,
+                          temporada, episodios, carpeta_existente(raiz, rutas))
     carpeta = mapeo.a_local(t.carpeta) / t.nombre
 
     def parsear(nombre: str):

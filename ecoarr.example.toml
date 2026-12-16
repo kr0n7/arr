@@ -23,9 +23,10 @@ password = ""
 # Alternativa en cualquier indexador web: cookie = "a=1; b=2"
 
 [transmission]
-url = "http://IP-DEL-NAS:9091/transmission/rpc"
-usuario = ""
 password = ""
+# url y usuario tienen defecto en la config (ECOARR_TRANSMISSION_URL/USUARIO); aquí mandan si se ponen:
+# url = "http://192.168.1.100:9091/transmission/rpc"
+# usuario = "javucio"
 
 [plex]
 token = ""

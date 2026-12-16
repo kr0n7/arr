@@ -59,32 +59,39 @@ async def actualizar_obra(ctx: Contexto, payload: dict) -> dict | None:
         fila = (await s.execute(select(m.Obra).where(m.Obra.id == obra_id))).scalar_one_or_none()
         if fila is None:
             raise ErrorDefinitivo(f"obra {obra_id} no existe")
-        tipo = TipoObra(fila.tipo)
         try:
-            obra = await cat.obra(tipo, fila.tmdb_id)
+            res = await sincronizar_obra(s, cat, fila)
         except NoEncontrado as e:
-            raise ErrorDefinitivo(f"TMDB no tiene {tipo.value} {fila.tmdb_id}") from e
-        await guardar_obra(s, fila, obra)
-        n_eps, origen_mapa = 0, None
-        if tipo == TipoObra.SERIE:
-            temporadas = list(await asyncio.gather(*(cat.temporada(fila.tmdb_id, t.numero) for t in obra.temporadas)))
-            orden = fila.orden_episodios or "emision"
-            if orden.startswith("grupo:"):
-                absolutos = absolutos_desde_grupo(await cat.episodios_por_grupo(orden[6:]), temporadas)
-            elif orden == "absoluto" and (g := next((g for g in obra.grupos_episodios if g.tipo == 2), None)):
-                absolutos = absolutos_desde_grupo(await cat.episodios_por_grupo(g.id), temporadas)
-            else:
-                absolutos = absolutos_secuenciales(temporadas)
-            for t in temporadas:
-                await guardar_temporada(s, fila, t, absolutos)
-                n_eps += len(t.episodios)
-            actual = fila.mapa_temporadas or {}
-            if actual.get("origen") != "manual":
-                mapa = await calcular_mapa(cat, obra, temporadas)
-                fila.mapa_temporadas = mapa.model_dump() if mapa else None
-                origen_mapa = mapa.origen if mapa else None
-            else:
-                origen_mapa = "manual"
+            raise ErrorDefinitivo(f"TMDB no tiene {fila.tipo} {fila.tmdb_id}") from e
         await s.commit()
+    return res
+
+
+async def sincronizar_obra(s, cat: Catalogo, fila: m.Obra) -> dict:
+    """Ficha, alias, temporadas, episodios y mapa desde TMDB sobre `fila` (sin commit).
+    Lanza NoEncontrado si TMDB no tiene la obra. Lo usan el trabajo y el importador."""
+    tipo = TipoObra(fila.tipo)
+    obra = await cat.obra(tipo, fila.tmdb_id)
+    await guardar_obra(s, fila, obra)
+    n_eps, origen_mapa = 0, None
+    if tipo == TipoObra.SERIE:
+        temporadas = list(await asyncio.gather(*(cat.temporada(fila.tmdb_id, t.numero) for t in obra.temporadas)))
+        orden = fila.orden_episodios or "emision"
+        if orden.startswith("grupo:"):
+            absolutos = absolutos_desde_grupo(await cat.episodios_por_grupo(orden[6:]), temporadas)
+        elif orden == "absoluto" and (g := next((g for g in obra.grupos_episodios if g.tipo == 2), None)):
+            absolutos = absolutos_desde_grupo(await cat.episodios_por_grupo(g.id), temporadas)
+        else:
+            absolutos = absolutos_secuenciales(temporadas)
+        for t in temporadas:
+            await guardar_temporada(s, fila, t, absolutos)
+            n_eps += len(t.episodios)
+        actual = fila.mapa_temporadas or {}
+        if actual.get("origen") != "manual":
+            mapa = await calcular_mapa(cat, obra, temporadas)
+            fila.mapa_temporadas = mapa.model_dump() if mapa else None
+            origen_mapa = mapa.origen if mapa else None
+        else:
+            origen_mapa = "manual"
     return {"ok": True, "alias": len(obra.alias), "temporadas": len(obra.temporadas), "episodios": n_eps,
             "mapa": origen_mapa}

@@ -15,6 +15,7 @@ Transmission (paquete DSM) y Plex se quedan como están. Uso en red local; expon
 - [Configuración](#configuración)
 - [Catálogo: TMDB y TVDB](#catálogo-tmdb-y-tvdb)
 - [Indexadores, límites y perfiles de huella](#indexadores-límites-y-perfiles-de-huella)
+- [Importar el stack actual](docs/IMPORTAR.md)
 - [API y tokens](#api-y-tokens)
 - [Desarrollo y tests](#desarrollo-y-tests)
 - [Estructura del repositorio](#estructura-del-repositorio)
@@ -127,6 +128,8 @@ Tres sitios, cada uno para una cosa:
 | `ECOARR_ADMIN_USUARIO` / `ECOARR_ADMIN_PASSWORD` | — | Crea el primer admin si no hay usuarios |
 | `ECOARR_SESION_DIAS` | `30` | Caducidad de la sesión sin uso |
 | `ECOARR_LOGIN_MAX_FALLOS` / `ECOARR_LOGIN_VENTANA_MIN` | `5` / `15` | Límite de intentos de login por usuario+IP (y 4× ese número por usuario desde cualquier IP) |
+| `ECOARR_TRANSMISSION_URL` | `http://192.168.1.100:9091/transmission/rpc` | Transmission del NAS (paquete DSM). `[transmission] url` en secretos manda |
+| `ECOARR_TRANSMISSION_USUARIO` | `javucio` | Usuario de Transmission; la contraseña solo en `[transmission] password` |
 | `ECOARR_PROXIES_CONFIANZA` | `127.0.0.1` | IPs de proxies inversos cuyo `X-Forwarded-For` se acepta (p. ej. la del proxy de DSM) |
 | `TZ` | — | Zona horaria (`Europe/Madrid`) |
 
@@ -141,7 +144,7 @@ Plantilla completa en [`ecoarr.example.toml`](ecoarr.example.toml). Secciones qu
 | `[hdolimpo]` | `token` | Indexador HD-Olimpo (API UNIT3D) |
 | `[puntotorrent]` | `usuario`, `password` | Indexador PuntoTorrent (login web) |
 | `[unionfansub]` | `usuario`, `password` | Indexador UnionFansub (login por formulario) |
-| `[transmission]` | `url`, `usuario`, `password` | Cliente de descargas |
+| `[transmission]` | `password` (y opcionalmente `url`, `usuario`) | Cliente de descargas; url y usuario tienen valor por defecto en la config |
 | `[plex]` | `token` | Aviso de refresco de la biblioteca |
 | `[opensubtitles]` | `usuario`, `password` | Proveedor de subtítulos |
 
@@ -156,7 +159,8 @@ Se leen y cambian con `GET /api/v1/sistema/ajustes` y `PUT /api/v1/sistema/ajust
 | `indexadores.prowlarr_user_agent` | `Prowlarr/3.1.0.5799 (alpine 3.24.4)` |
 | `indexadores.pausa_global` | `false`: corta todo acceso a indexadores |
 | `indexadores.presupuesto_global` | sin límite global; `{"ventana_segundos","max_consultas","max_grabs","intervalo_min_segundos"}` |
-| `descargas.carpeta` | `/volume1/plex/downloads` |
+| `descargas.carpeta` | `/volume1/plex/downloads` (si la categoría no trae carpeta) |
+| `descargas.categorias` | películas: etiqueta `radarr`, `/volume1/plex/downloads/radarr`; series: `sonarr`, `/volume1/plex/downloads/sonarr` |
 | `descargas.mapeo_rutas` | `{"remota": "/volume1/plex", "local": "/volume1/plex"}` |
 | `descargas.quitar_tras_seed` | `true` |
 | `seed.regla` | ratio 1,0 o 4 días, basta una |
@@ -280,12 +284,12 @@ Normas:
 
 ## Estado y pendientes
 
-Hecho y con tests (155 en verde): núcleo, catálogo con mapa de temporadas, indexadores y gobernador, decisión, descargas, importación y subtítulos, contenedor único y CI. La GUI está en su propio PR.
+Hecho y con tests (168 en verde): núcleo, catálogo con mapa de temporadas, indexadores y gobernador, decisión, descargas, importación y subtítulos, contenedor único y CI. La GUI está en su propio PR.
 
 Pendiente antes de sustituir al ecosistema actual (detalle en [docs/PLAN.md](docs/PLAN.md) y [docs/INDEXADORES.md](docs/INDEXADORES.md#pendiente-antes-de-la-primera-consulta-real)):
 
 - Confirmar la huella de Prowlarr byte a byte con una captura antes de la primera consulta real a HD-Olimpo y PuntoTorrent.
-- Importador de los datos actuales: obras y ficheros de Sonarr/Radarr (paso de TVDB a TMDB), indexadores de Prowlarr, usuarios y peticiones de Seerr, torrents en curso de Transmission.
+- Ejecutar el importador en el NAS ([docs/IMPORTAR.md](docs/IMPORTAR.md)): primero `--simular`, revisar el informe de no casadas.
 - Usar el mapa de temporadas al casar releases de anime con episodios.
 - Duración real de las obras para el límite de MB/min, formatos de nombre de Sonarr/Radarr y pantalla de importación manual.
 - Cambio con vuelta atrás: parar las apps viejas (compose intacto) y que Eco ARR tome el control. Requiere OK explícito.

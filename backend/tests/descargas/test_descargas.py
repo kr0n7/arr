@@ -129,3 +129,24 @@ def test_subs_con_corchetes_en_el_nombre(tmp_path):
     obra = DestinoObra("pelicula", str(tmp_path / "Peliculas"), "Peli", 2021, 9)
     (imp,) = importar(dl, obra, "", lambda n: ([], []))
     assert imp.destino.with_name(imp.destino.stem + ".es.ass").exists()
+
+
+def test_carpeta_existente_de_la_obra():
+    from ecoarr.descargas.importacion import carpeta_existente
+
+    rutas = ["/v/Series/Boticaria/Season 01/a.mkv", "/v/Series/Boticaria/Season 02/b.mkv", "/v/Otra/x.mkv"]
+    assert carpeta_existente("/v/Series", rutas) == "Boticaria"
+    assert carpeta_existente("/v/Series", []) is None
+    d = DestinoObra("serie", "/v/Series", "Los diarios de la boticaria", 2023, 220542, 1, [3], "Boticaria")
+    assert str(ruta_destino(d, ".mkv", "WEBDL-1080p", 1, 3)).startswith("/v/Series/Boticaria/Season 01/")
+
+
+async def test_transmission_y_categorias_por_defecto(sesion, monkeypatch):
+    from ecoarr.indexadores import motor
+
+    monkeypatch.setattr(motor, "_opcional", lambda clave: None)
+    t = motor.transmission()
+    assert t.url == "http://192.168.1.100:9091/transmission/rpc"
+    await t.cerrar()
+    assert await motor.categoria_descarga(sesion, "pelicula") == ("/volume1/plex/downloads/radarr", "radarr")
+    assert await motor.categoria_descarga(sesion, "serie") == ("/volume1/plex/downloads/sonarr", "sonarr")

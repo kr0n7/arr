@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ecoarr import ajustes_app, eventos
+from ecoarr.config import ajustes
 from ecoarr.catalogo import emparejar, parsear_release
 from ecoarr.catalogo.emparejar import consultas_texto
 from ecoarr.decision.seleccion import Evaluacion, Objetivo, PerfilDecision, elegir, evaluar, info_desde
@@ -85,8 +86,16 @@ def categorias(idx: Indexador, ad: Adaptador, tipo: str) -> list[str]:
 
 
 def transmission() -> Transmission:
-    return Transmission(secreto("transmission.url"), _opcional("transmission.usuario"),
+    cfg = ajustes()
+    return Transmission(_opcional("transmission.url") or cfg.transmission_url,
+                        _opcional("transmission.usuario") or cfg.transmission_usuario,
                         _opcional("transmission.password"), transporte=servicio.TRANSPORTE)
+
+
+async def categoria_descarga(s: AsyncSession, tipo: str) -> tuple[str, str | None]:
+    """(carpeta, etiqueta de categoría) para una obra de `tipo`, como Radarr/Sonarr hoy."""
+    cat = (await ajustes_app.leer(s, "descargas.categorias") or {}).get(tipo) or {}
+    return cat.get("carpeta") or await ajustes_app.leer(s, "descargas.carpeta"), cat.get("etiqueta")
 
 
 def _opcional(clave: str) -> str | None:
@@ -187,10 +196,11 @@ async def grab(s: AsyncSession, buscador: Buscador, r: Resultado, obra: Obra,
                release_fila: Release | None, episodio_id: int | None) -> Descarga | None:
     ad = await buscador.adaptador(r.indexador)
     d = await ad.descargar(r.release, buscador.origen)
-    carpeta = await ajustes_app.leer(s, "descargas.carpeta")
+    carpeta, categoria = await categoria_descarga(s, obra.tipo)
+    etiquetas = [ETIQUETA] + ([categoria] if categoria else [])
     tr = transmission()
     try:
-        h, _dup = await tr.anadir(torrent=d.torrent, magnet=d.magnet, carpeta=carpeta, etiquetas=[ETIQUETA])
+        h, _dup = await tr.anadir(torrent=d.torrent, magnet=d.magnet, carpeta=carpeta, etiquetas=etiquetas)
     finally:
         await tr.cerrar()
     existente = (await s.execute(select(Descarga).where(Descarga.hash == h))).scalar_one_or_none()

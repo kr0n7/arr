@@ -101,6 +101,8 @@ El requisito de «misma BBDD» se cumple sin trucos: peticiones, catálogo, inde
 
 ## 7. Migración de los datos actuales
 
+Implementado en `python -m ecoarr.importar`: uso y detalle en [IMPORTAR.md](IMPORTAR.md).
+
 - **Sonarr y Radarr** (SQLite): obras, rutas, estado de vigilancia y ficheros. Paso de TVDB a TMDB con `/find` de TMDB; donde la carpeta ya tiene `{tmdb-N}`, manda la carpeta. Los episodios se rehacen desde TMDB y se emparejan con los ficheros por temporada y episodio. Sale un informe de lo que no casa (anime, Ranma ½) para que lo revises.
 - **Prowlarr**: los 2 indexadores, sus ajustes y límites (300/10 al día). Las credenciales van al fichero de secretos.
 - **Bazarr**: no hace falta su BBDD; se reescanea el disco (subs externos e internos).

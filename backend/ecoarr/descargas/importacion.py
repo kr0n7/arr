@@ -51,6 +51,23 @@ class DestinoObra:
     tmdb_id: int
     temporada: int | None = None
     episodios: list[int] = field(default_factory=list)
+    # Carpeta que ya tiene la obra en la biblioteca (p. ej. la que creó Sonarr/Radarr).
+    # Si existe, sustituye a la carpeta de la plantilla para no partir la obra en dos.
+    carpeta: str | None = None
+
+
+def carpeta_existente(raiz: str, rutas: list[str]) -> str | None:
+    """Primera carpeta bajo `raiz` de los ficheros que ya tiene la obra (la más repetida)."""
+    cuenta: dict[str, int] = {}
+    base = PurePosixPath(raiz)
+    for r in rutas:
+        try:
+            rel = PurePosixPath(r).relative_to(base)
+        except ValueError:
+            continue
+        if len(rel.parts) >= 2:
+            cuenta[rel.parts[0]] = cuenta.get(rel.parts[0], 0) + 1
+    return max(cuenta, key=lambda k: cuenta[k]) if cuenta else None
 
 
 @dataclass
@@ -94,6 +111,8 @@ def ruta_destino(obra: DestinoObra, ext: str, calidad: str, temporada: int | Non
     rel = rel.replace(" ()", "")
     partes = [limpiar_nombre(p) if i < len(PurePosixPath(rel).parts) - 1 else p
               for i, p in enumerate(PurePosixPath(rel).parts)]
+    if obra.carpeta and len(partes) > 1:
+        partes[0] = obra.carpeta
     return Path(obra.raiz, *partes)
 
 
