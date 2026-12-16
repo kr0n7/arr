@@ -20,6 +20,10 @@ class ErrorApi(HTTPException):
         self.codigo = codigo or CODIGOS_POR_ESTADO.get(estado, "error")
 
 
+class ErrorServicioExterno(Exception):
+    """Fallo de un servicio externo (TMDB, TVDB, tracker...): la API responde 502."""
+
+
 def no_encontrado(que: str = "recurso") -> ErrorApi:
     return ErrorApi(404, f"{que} no encontrado", "no_encontrado")
 
@@ -29,6 +33,18 @@ def registrar(app: FastAPI) -> None:
     async def _http(_: Request, exc: HTTPException):
         codigo = getattr(exc, "codigo", None) or CODIGOS_POR_ESTADO.get(exc.status_code, "error")
         return JSONResponse({"detail": exc.detail, "codigo": codigo}, status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(ErrorServicioExterno)
+    async def _externo(_: Request, exc: ErrorServicioExterno):
+        return JSONResponse({"detail": str(exc), "codigo": "servicio_externo"}, status_code=502)
+
+    from ecoarr.secretos import SecretoFaltante
+
+    @app.exception_handler(SecretoFaltante)
+    async def _secreto(_: Request, exc: SecretoFaltante):
+        return JSONResponse(
+            {"detail": f"falta «{exc.clave}» en el fichero de secretos", "codigo": "secreto_faltante"}, status_code=503
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _val(_: Request, exc: RequestValidationError):
