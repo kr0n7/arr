@@ -8,6 +8,8 @@ services:
       - "8080:8080"
     environment:
       TZ: Europe/Madrid
+      # IPs de proxies inversos de confianza para X-Forwarded-For (por defecto solo 127.0.0.1)
+      # ECOARR_PROXIES_CONFIANZA: "127.0.0.1"
       # Solo la primera vez, si no quieres usar la pantalla de configuración inicial:
       # ECOARR_ADMIN_USUARIO: javi
       # ECOARR_ADMIN_PASSWORD: cambia-esto

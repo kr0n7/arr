@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-aua3r8]  # rama por defecto actual
   pull_request:
 
 permissions:
