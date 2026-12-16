@@ -1,0 +1,185 @@
+/**
+ * Tipos de la API del núcleo (docs/API.md, rama claude/project-thread-cpiout).
+ * JSON en snake_case. Lo marcado PROVISIONAL aún no está en el contrato
+ * (catálogo TMDB, campos embebidos) y se ajustará cuando se publique.
+ */
+
+export type TipoObra = 'pelicula' | 'serie';
+export type Rol = 'admin' | 'usuario';
+export type Ambito = 'admin' | 'peticiones' | 'lectura';
+
+export interface Paginado<T> {
+	items: T[];
+	total: number;
+	limite: number;
+	desplazamiento: number;
+}
+
+export interface ErrorApi {
+	detail: string;
+	codigo: string; // no_autenticado, sin_permiso, no_encontrado, conflicto, validacion, demasiados_intentos, presupuesto_agotado
+}
+
+/* ---------- Acceso ---------- */
+
+export interface Usuario {
+	id: number;
+	usuario: string;
+	rol: Rol;
+	activo?: boolean;
+}
+
+export interface Yo extends Usuario {
+	ambito: Ambito;
+}
+
+export interface Token {
+	id: number;
+	nombre: string;
+	prefijo: string;
+	ambito: Ambito;
+	caduca: string | null;
+	ultimo_uso: string | null;
+	revocado: boolean;
+	creado: string;
+}
+
+export interface TokenCreado extends Token {
+	token: string; // en claro, solo una vez
+}
+
+/* ---------- Catálogo (/api/v1/catalogo/*, docs/CATALOGO.md, rama claude/project-thread-3lxlh7) ---------- */
+
+/** Estado del título en la biblioteca local, calculado por el backend. */
+export type EstadoBiblioteca = 'no_disponible' | 'pedido' | 'descargando' | 'parcial' | 'disponible';
+
+export interface ItemCatalogo {
+	tmdb_id: number;
+	tipo: TipoObra;
+	titulo: string; // es-ES
+	titulo_original: string;
+	anio: number | null;
+	poster: string | null; // ruta TMDB (/abc.jpg) o URL absoluta
+	fondo: string | null;
+	nota: number | null; // 0-10
+	obra_id: number | null; // si ya existe en catalogo.obra
+	estado: EstadoBiblioteca;
+	anime: boolean;
+	sinopsis?: string;
+	popularidad?: number;
+	en_biblioteca?: boolean;
+	coincide_con?: string; // alias que encajó con la búsqueda
+}
+
+export interface Seccion {
+	id: string;
+	titulo: string;
+	items: ItemCatalogo[];
+}
+
+export interface TemporadaFicha {
+	numero: number;
+	nombre: string;
+	episodios: number;
+	fecha_emision: string | null;
+	estado: EstadoBiblioteca;
+}
+
+export interface Ficha extends ItemCatalogo {
+	resumen: string;
+	generos: string[];
+	duracion_min: number | null;
+	fecha_estreno: string | null;
+	en_emision: boolean;
+	temporadas: TemporadaFicha[]; // vacío en películas; puede incluir la 0 (especiales)
+	peticion_id: number | null; // petición activa, si la hay
+	estado_tmdb?: string;
+	idioma_original?: string;
+}
+
+/* ---------- Peticiones ---------- */
+
+export type EstadoPeticion = 'pendiente' | 'aprobada' | 'buscando' | 'descargando' | 'disponible' | 'rechazada' | 'fallida';
+
+/** Resumen de la obra embebido en la petición (el núcleo envía ObraOut, superconjunto). */
+export interface ObraResumen {
+	id: number;
+	tmdb_id: number;
+	tipo: TipoObra;
+	titulo: string;
+	anio: number | null;
+	poster: string | null;
+	raiz: string | null;
+}
+
+export interface Peticion {
+	id: number;
+	obra_id: number;
+	usuario_id: number;
+	estado: EstadoPeticion;
+	motivo: string | null;
+	temporadas: number[]; // [] = película o serie completa
+	creada: string;
+	actualizada: string;
+	aprobada_por: number | null;
+	aprobada_en: string | null;
+	obra?: ObraResumen;
+	usuario?: string; // nombre
+}
+
+export interface NuevaPeticion {
+	tmdb_id: number;
+	tipo: TipoObra;
+	temporadas?: number[];
+}
+
+/* ---------- Descargas, eventos, indexadores ---------- */
+
+export type EstadoDescarga = 'encolada' | 'descargando' | 'sembrando' | 'importada' | 'fallida' | 'eliminada';
+
+export interface Descarga {
+	id: number;
+	hash: string;
+	obra_id: number;
+	episodio_id: number | null;
+	indexador_id: number | null;
+	nombre: string;
+	estado: EstadoDescarga;
+	progreso: number; // 0-1
+	ratio: number | null;
+	etiqueta: string | null;
+	creado: string;
+	actualizado: string;
+	tamano?: number | null; // bytes, null si no hay dato
+	velocidad_bps?: number | null;
+	eta_segundos?: number | null;
+}
+
+export interface Evento {
+	id: number;
+	tipo: string;
+	nivel: 'info' | 'aviso' | 'error';
+	mensaje: string;
+	obra_id: number | null;
+	datos: Record<string, unknown> | null;
+	fecha: string;
+}
+
+export interface Indexador {
+	id: number;
+	nombre: string;
+	tipo: string;
+	activo: boolean;
+	prioridad: number;
+}
+
+export interface PresupuestoUso {
+	id: number;
+	ventana_segundos: number;
+	max_consultas: number | null;
+	max_grabs: number | null;
+	intervalo_min_segundos: number;
+	usado_consultas: number;
+	usado_grabs: number;
+	libre_desde: string | null;
+}
