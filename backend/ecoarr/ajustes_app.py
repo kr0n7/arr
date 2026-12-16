@@ -24,7 +24,10 @@ DEFECTOS: dict[str, Any] = {
     "seed.regla": {"ratio_minimo": 1.0, "segundos_minimos": 345600, "basta_una": True},
     "importacion.raices": {"pelicula": "/volume1/plex/Peliculas", "serie": "/volume1/plex/Series"},
     "importacion.formatos": None,  # None = FORMATOS_DEFECTO; la migración pone los de Sonarr/Radarr
-    "plex": None,  # {"url": "http://...:32400", "secciones": {"pelicula": 1, "serie": 2}}
+    # None = no se avisa a Plex (detecta los cambios solo). Para avisar:
+    # {"url": "http://...:32400", "secciones": {"pelicula": 1, "serie": 2},
+    #  "rutas": {"local": "/volume1/plex", "remota": "/data"}}  (Plex ve /data, Eco ARR /volume1/plex)
+    "plex": None,
     # YIFY no existe en subliminal 2.8; subtitulamos cubre series en castellano.
     "subtitulos.proveedores": ["opensubtitlescom", "subtitulamos", "gestdown", "podnapisi"],
     "decision.duracion_defecto_min": {"pelicula": 120, "episodio": 45},

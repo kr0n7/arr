@@ -146,7 +146,7 @@ Plantilla completa en [`ecoarr.example.toml`](ecoarr.example.toml). Secciones qu
 | `[puntotorrent]` | `usuario`, `password` | Indexador PuntoTorrent (login web) |
 | `[unionfansub]` | `usuario`, `password` | Indexador UnionFansub (login por formulario) |
 | `[transmission]` | `password` (y opcionalmente `url`, `usuario`) | Cliente de descargas; url y usuario tienen valor por defecto en la config |
-| `[plex]` | `token` | Aviso de refresco de la biblioteca |
+| `[plex]` | `token` | Aviso de refresco de la biblioteca (solo si se activa el ajuste `plex`) |
 | `[opensubtitles]` | `usuario`, `password` | Proveedor de subtítulos |
 
 Cualquier indexador puede usar `cookie = "a=1; b=2"` en su sección en lugar de usuario y contraseña. Los ficheros `secretos*.toml` están en `.gitignore`: **nunca se suben credenciales al repo**.
@@ -166,7 +166,7 @@ Se leen y cambian con `GET /api/v1/sistema/ajustes` y `PUT /api/v1/sistema/ajust
 | `descargas.quitar_tras_seed` | `true` |
 | `seed.regla` | ratio 1,0 o 4 días, basta una |
 | `importacion.raices` | `/volume1/plex/Peliculas`, `/volume1/plex/Series` |
-| `plex` | `{"url": "http://…:32400", "secciones": {"pelicula": 1, "serie": 2}}` |
+| `plex` | `null`: no se avisa a Plex, que detecta los cambios por su cuenta (configuración recomendada). Para avisarle: `{"url": "http://…:32400", "secciones": {"pelicula": 1, "serie": 2}, "rutas": {"local": "/volume1/plex", "remota": "/data"}}` más `[plex] token`. **Hay que mapear las rutas**: Plex ve la biblioteca en `/data` y Eco ARR manda `/volume1/plex/…`; sin `rutas`, Plex recibe una carpeta que no conoce y no escanea nada |
 | `subtitulos.proveedores` | opensubtitlescom, subtitulamos, gestdown, podnapisi |
 
 ## Catálogo: TMDB y TVDB

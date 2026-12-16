@@ -26,13 +26,14 @@ class Red:
         self.carpeta = carpeta
         self.peticiones: list[httpx.Request] = []
         self.terminado = False
+        self.tamano = 8 * 1024**3
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         self.peticiones.append(req)
         if req.url.host == "hd-olimpo.club":
             if req.url.path.startswith("/api/torrents/filter"):
                 return httpx.Response(200, json={"data": [{"attributes": {
-                    "name": self.nombre, "num_file": 2, "files": [], "size": 8 * 1024**3, "seeders": 9,
+                    "name": self.nombre, "num_file": 2, "files": [], "size": self.tamano, "seeders": 9,
                     "leechers": 0, "times_completed": 3, "created_at": "2026-12-01T00:00:00Z",
                     "download_link": "https://hd-olimpo.club/torrent/download/7.k", "details_link": "https://hd-olimpo.club/torrents/7",
                     "category_id": 1, "tmdb_id": 27205, "freeleech": "0%"}}]})
@@ -229,3 +230,46 @@ async def test_peticion_de_episodios_sueltos_solo_busca_esos(sesion, red):
     await sesion.commit()
     res = await procesar(_ctx("peticiones.procesar"), {"peticion_id": p.id})
     assert res["enviadas"] == 0 and res["sin_resultado"] == ["S01E02"], res
+
+
+async def test_serie_con_mapa_busca_y_casa_con_la_temporada_oficial(sesion, red):
+    """Boticaria: TMDB S01E54 se pide a HD-Olimpo como temporada 3 y casa con «S03E06»."""
+    from datetime import date
+
+    from ecoarr.catalogo.numeracion import MapaTemporadas
+    from ecoarr.indexadores.trabajos import procesar
+    from ecoarr.models import Episodio, PeticionEpisodio, PeticionTemporada, Temporada
+
+    r = red("Los diarios de la boticaria S03E06 1080p WEB-DL Castellano [HDO]")
+    r.tamano = 1024**3  # un episodio de 24 min
+    obra = Obra(tmdb_id=220542, tipo="serie", titulo="Los diarios de la boticaria", titulo_original="Kusuriya no Hitorigoto",
+                anio=2023, mapa_temporadas=MapaTemporadas.desde_texto("1: 1-24\n2: 25-48\n3: 49-").model_dump())
+    obra.alias = [Alias(titulo="Los diarios de la boticaria", titulo_normalizado="los diarios de la boticaria",
+                        idioma="es", origen="tmdb_titulo")]
+    sesion.add(obra)
+    idx = Indexador(nombre="HD-Olimpo", tipo="hdolimpo", url_base="https://hd-olimpo.club/", secreto_ref="hdolimpo")
+    idx.presupuestos = [Presupuesto(ventana_segundos=86400, max_consultas=300, max_grabs=10, intervalo_min_segundos=0)]
+    sesion.add_all([idx, Ajuste(clave="indexadores.prowlarr_user_agent", valor=UA)])
+    await sesion.flush()
+    t = Temporada(obra_id=obra.id, numero=1)
+    sesion.add(t)
+    await sesion.flush()
+    eps = {n: Episodio(obra_id=obra.id, temporada_id=t.id, numero=n, fecha_emision=date(2024, 1, 1)) for n in range(1, 61)}
+    sesion.add_all(eps.values())
+    p = Peticion(obra_id=obra.id, estado="aprobada")
+    p.temporadas = [PeticionTemporada(numero=1)]
+    p.episodios = [PeticionEpisodio(temporada=1, numero=54)]
+    sesion.add(p)
+    await sesion.commit()
+    ep54 = eps[54].id
+
+    res = await procesar(_ctx("peticiones.procesar"), {"peticion_id": p.id})
+    assert res["enviadas"] == 1, res
+    busq = r.peticiones[0]
+    assert busq.url.params["seasonNumber"] == "3"
+    sesion.expire_all()
+    d = (await sesion.execute(select(Descarga))).scalar_one()
+    assert d.episodio_id == ep54
+    rel = (await sesion.execute(select(Release).where(Release.rechazo.is_(None)))).scalar_one()
+    assert rel.parseo["temporadas"] == [1] and rel.parseo["episodios"] == [54]
+    assert rel.parseo["_oficial"]["temporadas"] == [3]

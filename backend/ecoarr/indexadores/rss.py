@@ -14,6 +14,7 @@ from .base import ErrorIndexador
 from .gobernador import PresupuestoAgotado
 from .huella import HuellaIncompleta
 from .modelos import Origen, PerfilHuella
+from .numeracion_obra import numeracion_de
 from .motor import (
     Buscador, Resultado, episodios_pendientes, evaluar_todos, grab, guardar_releases,
     perfil_decision, vista_obra,
@@ -60,17 +61,21 @@ async def ronda(s) -> dict:
             if not propios:
                 continue
             perfil = perfil_decision(await s.get(Perfil, obra.perfil_id) if obra.perfil_id else None, obra.tipo)
+            num = None
             if obra.tipo == "pelicula":
                 objetivos = [(Objetivo("pelicula", anio=obra.anio, duracion_minutos=duracion["pelicula"]), None)]
             else:
                 objetivos = []
-                temporadas = {t for r in propios for t in parsear_release(r.release.titulo).temporadas}
+                # Releases en numeración oficial («S03E06») → TMDB con el mapa de la obra.
+                num = await numeracion_de(s, obra)
+                temporadas = {t for r in propios for t in num.a_tmdb(parsear_release(r.release.titulo)).temporadas
+                              if t >= 0}
                 for t in temporadas:
                     for ep in await episodios_pendientes(s, obra, t):
                         objetivos.append((Objetivo("serie", temporada=t, episodios=[ep.numero],
                                                    duracion_minutos=duracion["episodio"]), ep.id))
             for obj, ep_id in objetivos:
-                evs = evaluar_todos(propios, obra, obj, perfil)
+                evs = evaluar_todos(propios, obra, obj, perfil, num)
                 mejor = elegir([ev for _, ev, _ in evs])
                 if not mejor:
                     continue

@@ -164,3 +164,82 @@ def test_ajena_nunca_se_quita_y_no_se_borra_fuera_de_downloads():
     assert not dentro_de("/volume1/plex/Peliculas/Disney", "/volume1/plex/downloads")
     assert not dentro_de("/volume1/plex/downloads/../Peliculas", "/volume1/plex/downloads")
     assert not dentro_de("/volume1/plex/downloads2", "/volume1/plex/downloads")
+
+
+def test_ruta_para_plex():
+    from ecoarr.descargas.plex import ruta_para_plex
+
+    rutas = {"local": "/volume1/plex", "remota": "/data"}
+    assert ruta_para_plex("/volume1/plex/Series/Boticaria/Season 01", rutas) == "/data/Series/Boticaria/Season 01"
+    assert ruta_para_plex("/volume1/plex", rutas) == "/data"
+    assert ruta_para_plex("/volume1/plexotro/x", rutas) == "/volume1/plexotro/x"
+    assert ruta_para_plex("/volume1/plex/Peliculas/X", None) == "/volume1/plex/Peliculas/X"
+
+
+def test_importar_serie_con_mapa_casa_en_tmdb_y_nombra_en_oficial(tmp_path):
+    """Boticaria: el fichero «S03E06» es el episodio TMDB S01E54 y se guarda como Season 03/S03E06."""
+    from ecoarr.catalogo.numeracion import MapaTemporadas
+    from ecoarr.catalogo.parser import parsear_release
+    from ecoarr.descargas.importacion import DestinoObra, importar
+    from ecoarr.indexadores.numeracion_obra import Numeracion
+
+    num = Numeracion.desde(MapaTemporadas.desde_texto("1: 1-24\n2: 25-48\n3: 49-"), [(1, n) for n in range(1, 61)])
+    descarga = tmp_path / "dl" / "Boticaria S03E06 1080p"
+    descarga.mkdir(parents=True)
+    with open(descarga / "Los diarios de la boticaria S03E06 1080p.mkv", "wb") as fh:
+        fh.truncate(60 * 1024**2)
+    destino = DestinoObra("serie", str(tmp_path / "Series"), "Los diarios de la boticaria", 2023, 220542,
+                          temporada=1, episodios=[54])
+
+    def parsear(nombre):
+        i = num.a_tmdb(parsear_release(nombre))
+        return i.temporadas, i.episodios
+
+    [h] = importar(descarga, destino, "WEBDL-1080p", parsear, oficial=num.oficial)
+    assert (h.temporada, h.episodio) == (1, 54)
+    assert h.destino.parent.name == "Season 03" and "S03E06" in h.destino.name
+
+
+def test_carpeta_de_temporada_respeta_lo_que_hay_en_disco(tmp_path):
+    from ecoarr.descargas.importacion import carpeta_temporada
+
+    serie = tmp_path / "Boticaria"
+    (serie / "Season 3").mkdir(parents=True)
+    (serie / "Season 1").mkdir()
+    assert carpeta_temporada(serie, 3, "Season 03") == "Season 3"      # la existente
+    assert carpeta_temporada(serie, 4, "Season 04") == "Season 4"      # misma convención, sin ceros
+    otra = tmp_path / "Otra"
+    (otra / "Temporada 01").mkdir(parents=True)
+    assert carpeta_temporada(otra, 2, "Season 02") == "Temporada 02"
+    (otra / "Specials").mkdir()
+    assert carpeta_temporada(otra, 0, "Season 00") == "Specials"
+    plana = tmp_path / "Plana"
+    plana.mkdir()
+    (plana / "Plana S01E01.mkv").write_bytes(b"x")
+    assert carpeta_temporada(plana, 1, "Season 01") is None              # vídeos sueltos: al lado
+    assert carpeta_temporada(tmp_path / "Nueva", 1, "Season 01") == "Season 01"
+
+
+def test_importar_reutiliza_season_3_de_sonarr(tmp_path):
+    from ecoarr.catalogo.numeracion import MapaTemporadas
+    from ecoarr.catalogo.parser import parsear_release
+    from ecoarr.descargas.importacion import DestinoObra, importar
+    from ecoarr.indexadores.numeracion_obra import Numeracion
+
+    num = Numeracion.desde(MapaTemporadas.desde_texto("1: 1-24\n2: 25-48\n3: 49-"), [(1, n) for n in range(1, 61)])
+    serie = tmp_path / "Series" / "Los diarios de la boticaria (2023)"
+    (serie / "Season 3").mkdir(parents=True)
+    (serie / "Los diarios de la boticaria - S03E01.mkv").write_bytes(b"x")
+    descarga = tmp_path / "dl" / "Boticaria S03E06"
+    descarga.mkdir(parents=True)
+    with open(descarga / "Los diarios de la boticaria S03E06 1080p.mkv", "wb") as fh:
+        fh.truncate(60 * 1024**2)
+    destino = DestinoObra("serie", str(tmp_path / "Series"), "Los diarios de la boticaria", 2023, 220542,
+                          temporada=1, episodios=[54], carpeta="Los diarios de la boticaria (2023)")
+
+    def parsear(nombre):
+        i = num.a_tmdb(parsear_release(nombre))
+        return i.temporadas, i.episodios
+
+    [h] = importar(descarga, destino, "", parsear, oficial=num.oficial)
+    assert h.destino.parent == serie / "Season 3" and "S03E06" in h.destino.name

@@ -31,6 +31,7 @@ from .gobernador import PresupuestoAgotado
 from .hdolimpo import CATEGORIAS as CAT_HDO
 from .huella import HuellaIncompleta
 from .modelos import Consulta, Origen, ReleaseIndexador
+from .numeracion_obra import Numeracion, numeracion_de
 
 log = logging.getLogger(__name__)
 ACTIVAS = ("encolada", "descargando", "sembrando", "importada")
@@ -162,16 +163,23 @@ class Buscador:
 
 # ---------- decisión ----------
 def evaluar_todos(resultados: list[Resultado], obra: Obra, objetivo: Objetivo,
-                  perfil: PerfilDecision) -> list[tuple[Resultado, Evaluacion, dict]]:
+                  perfil: PerfilDecision, num: Numeracion | None = None) -> list[tuple[Resultado, Evaluacion, dict]]:
+    """Con `num`, la temporada y los episodios del release se pasan a numeración TMDB antes de
+    decidir («S03E06» de la boticaria = TMDB S01E54), y el parseo guardado va en TMDB."""
     vista = vista_obra(obra)
     out = []
     for r in resultados:
-        info = parsear_release(r.release.titulo)
-        emp = emparejar(info, vista)
+        original = parsear_release(r.release.titulo)
+        emp = emparejar(original, vista)
+        info = num.a_tmdb(original) if num is not None else original
         ev = evaluar(r.release, info_desde(info), emp.puntuacion if emp.coincide else 0.0, objetivo, perfil)
         if not emp.coincide and ev.rechazo and ev.rechazo.startswith("no coincide"):
             ev.rechazo = f"no coincide con la obra ({getattr(emp, 'motivo', '') or 'título'})"
-        out.append((r, ev, info.model_dump()))
+        parseo = info.model_dump()
+        if info is not original:
+            parseo["_oficial"] = {"temporadas": original.temporadas, "episodios": original.episodios,
+                                  "absoluto": original.episodio_absoluto}
+        out.append((r, ev, parseo))
     return out
 
 
@@ -240,6 +248,20 @@ async def episodios_pendientes(s: AsyncSession, obra: Obra, temporada: int) -> l
     return [e for e in eps if e.id not in con_fichero | en_curso]
 
 
+async def episodios_en_packs(s: AsyncSession, obra: Obra) -> set[tuple[int, int]]:
+    """Episodios TMDB que cubre algún pack activo (parseo ya en TMDB si la serie tiene mapa)."""
+    filas = (await s.execute(
+        select(Release.parseo).join(Descarga, Descarga.release_id == Release.id)
+        .where(Descarga.obra_id == obra.id, Descarga.episodio_id.is_(None), Descarga.estado.in_(ACTIVAS))
+    )).scalars().all()
+    res: set[tuple[int, int]] = set()
+    for p in filas:
+        p = p or {}
+        if "_oficial" in p:
+            res |= {(t, e) for t in p.get("temporadas", []) for e in p.get("episodios", [])}
+    return res
+
+
 async def temporada_en_curso(s: AsyncSession, obra: Obra, temporada: int) -> bool:
     """¿Hay ya un pack de esa temporada descargándose?"""
     filas = (await s.execute(
@@ -282,42 +304,62 @@ async def procesar_obra(s: AsyncSession, obra: Obra, temporadas: list[int] | Non
                     select(Temporada.numero).where(Temporada.obra_id == obra.id, Temporada.numero > 0,
                                                    Temporada.vigilada.is_(True))
                 )).scalars()))
+            num = await numeracion_de(s, obra)
+            en_packs = await episodios_en_packs(s, obra) if num.con_mapa else set()
             for t in temporadas:
                 pendientes = await episodios_pendientes(s, obra, t)
                 if episodios and any(tt == t for tt, _ in episodios):  # temporada pedida a episodios
                     pendientes = [e for e in pendientes if (t, e.numero) in episodios]
-                if not pendientes or await temporada_en_curso(s, obra, t):
+                if num.con_mapa:
+                    # La temporada TMDB puede ser varias oficiales (boticaria: T1 TMDB = T1-T3):
+                    # se busca y se decide por temporada oficial, que es como publican los trackers.
+                    pendientes = [e for e in pendientes if (t, e.numero) not in en_packs]
+                    grupos: dict[int, list[Episodio]] = {}
+                    for e in pendientes:
+                        grupos.setdefault(num.oficial(t, e.numero)[0], []).append(e)
+                    total_oficial: dict[int, int] = {}
+                    for tt, ee in num.absolutos:
+                        if tt == t:
+                            o = num.oficial(tt, ee)[0]
+                            total_oficial[o] = total_oficial.get(o, 0) + 1
+                    tandas = [(o, eps, len(eps) == total_oficial.get(o, -1)) for o, eps in sorted(grupos.items())]
+                elif not pendientes or await temporada_en_curso(s, obra, t):
                     continue
-                res = await buscador.buscar(obra, t)
-                total_eps = len((await s.execute(
-                    select(Episodio.id).join(Temporada, Episodio.temporada_id == Temporada.id)
-                    .where(Episodio.obra_id == obra.id, Temporada.numero == t)
-                )).all())
-                # 1) pack de temporada si no hay nada de ella todavía
-                if len(pendientes) == total_eps:
-                    obj = Objetivo("serie", temporada=t,
-                                   duracion_minutos=duraciones.get("episodio", 45) * max(1, total_eps))
-                    evs = evaluar_todos(res, obra, obj, perfil)
-                    filas = await guardar_releases(s, obra, evs)
-                    mejor = elegir([ev for _, ev, _ in evs])
-                    if mejor and (mejor.info.es_pack or not mejor.info.episodios):
-                        r = next(r for r, ev, _ in evs if ev is mejor)
-                        if await grab(s, buscador, r, obra, filas.get(id(mejor)), None):
-                            enviadas += 1
+                else:
+                    total_eps = len((await s.execute(
+                        select(Episodio.id).join(Temporada, Episodio.temporada_id == Temporada.id)
+                        .where(Episodio.obra_id == obra.id, Temporada.numero == t)
+                    )).all())
+                    tandas = [(t, pendientes, len(pendientes) == total_eps)]
+                for consulta, eps, completa in tandas:
+                    res = await buscador.buscar(obra, consulta)
+                    # 1) pack si no hay nada de esa temporada todavía
+                    if completa:
+                        obj = Objetivo("serie", temporada=t,
+                                       episodios=[e.numero for e in eps] if num.con_mapa else [],
+                                       duracion_minutos=duraciones.get("episodio", 45) * max(1, len(eps)))
+                        evs = evaluar_todos(res, obra, obj, perfil, num)
+                        filas = await guardar_releases(s, obra, evs)
+                        mejor = elegir([ev for _, ev, _ in evs if ev.info.es_pack or not ev.info.episodios])
+                        if mejor:
+                            r = next(r for r, ev, _ in evs if ev is mejor)
+                            if await grab(s, buscador, r, obra, filas.get(id(mejor)), None):
+                                enviadas += 1
+                                continue
+                    # 2) episodio a episodio con los mismos resultados (sin consultas nuevas)
+                    for ep in eps:
+                        obj = Objetivo("serie", temporada=t, episodios=[ep.numero],
+                                       duracion_minutos=duraciones.get("episodio", 45))
+                        evs = [x for x in evaluar_todos(res, obra, obj, perfil, num) if not x[1].info.es_pack]
+                        mejor = elegir([ev for _, ev, _ in evs])
+                        if not mejor:
+                            ot, oe = num.oficial(t, ep.numero)
+                            sin_resultado.append(f"S{ot:02d}E{oe:02d}")
                             continue
-                # 2) episodio a episodio con los mismos resultados (sin consultas nuevas)
-                for ep in pendientes:
-                    obj = Objetivo("serie", temporada=t, episodios=[ep.numero],
-                                   duracion_minutos=duraciones.get("episodio", 45))
-                    evs = [x for x in evaluar_todos(res, obra, obj, perfil) if not x[1].info.es_pack]
-                    mejor = elegir([ev for _, ev, _ in evs])
-                    if not mejor:
-                        sin_resultado.append(f"S{t:02d}E{ep.numero:02d}")
-                        continue
-                    r, ev, parseo = next(x for x in evs if x[1] is mejor)
-                    filas = await guardar_releases(s, obra, [(r, ev, parseo)], ep.id)
-                    if await grab(s, buscador, r, obra, filas.get(id(ev)), ep.id):
-                        enviadas += 1
+                        r, ev, parseo = next(x for x in evs if x[1] is mejor)
+                        filas = await guardar_releases(s, obra, [(r, ev, parseo)], ep.id)
+                        if await grab(s, buscador, r, obra, filas.get(id(ev)), ep.id):
+                            enviadas += 1
     finally:
         await buscador.cerrar()
     return {

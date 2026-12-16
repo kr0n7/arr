@@ -307,3 +307,14 @@ class PuntoTorrent(MotorWeb):
         from .plantillas import PUNTOTORRENT
 
         super().__init__(cfg, cliente, plantilla or PUNTOTORRENT)
+
+
+class UnionFansub(MotorWeb):
+    """Plantilla UNIONFANSUB (login por formulario). Va con perfil de huella «ecoarr»:
+    bajo demanda, sin RSS, presupuesto bajo (decisión de Javi, aceptado por su admin)."""
+    tipo = "unionfansub"
+
+    def __init__(self, cfg, cliente, plantilla: Plantilla | None = None) -> None:
+        from .plantillas import UNIONFANSUB
+
+        super().__init__(cfg, cliente, plantilla or UNIONFANSUB)

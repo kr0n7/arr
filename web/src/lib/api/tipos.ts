@@ -230,6 +230,8 @@ export interface TipoIndexador {
 	secreto_ref: string | null;
 	claves: string[];
 	secreto_presente: boolean;
+	perfil_huella?: PerfilHuella;
+	presupuesto?: PresupuestoIn;
 }
 
 export interface PresupuestoUso {

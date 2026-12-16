@@ -194,3 +194,13 @@ def test_fecha_relativa_de_unionfansub():
     assert parse_hace("4h57m", ahora) == ahora - timedelta(hours=4, minutes=57)
     assert parse_hace("2d 3h", ahora) == ahora - timedelta(days=2, hours=3)
     assert parse_tamano("41,03 MB") == int(41.03 * 1024**2)
+
+
+def test_tipo_unionfansub_usa_su_plantilla_sin_ajustes():
+    from ecoarr.indexadores.fabrica import crear_adaptador
+    from ecoarr.indexadores.web import UnionFansub
+
+    cfg = ConfigIndexador(id=5, nombre="UnionFansub", tipo="unionfansub", url_base="https://torrent.unionfansub.com/",
+                          perfil=PerfilHuella.ECOARR, secretos={"usuario": "javi", "password": "pw"})
+    a = crear_adaptador(cfg, ReservarFalso(), SesionesEnMemoria(), None)
+    assert isinstance(a, UnionFansub) and a.p.nombre == "Union Fansub" and a.admite_rss is False

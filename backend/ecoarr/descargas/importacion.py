@@ -106,6 +106,39 @@ def ficheros_video(carpeta: Path) -> list[Path]:
     )
 
 
+RE_CARPETA_TEMPORADA = re.compile(r"(?i)^(season|temporada|series|serie|s)[ ._-]*(\d{1,4})$")
+RE_CARPETA_ESPECIALES = re.compile(r"(?i)^(specials?|especiales|extras?|season[ ._-]*0+|temporada[ ._-]*0+)$")
+
+
+def carpeta_temporada(carpeta_obra: Path, temporada: int, por_defecto: str) -> str | None:
+    """Nombre de la carpeta de temporada a usar dentro de la carpeta de la serie, según lo
+    que ya hay en disco (Sonarr dejó «Season 3», no «Season 03»):
+    1. la carpeta existente de esa temporada, se llame como se llame («Season 3», «Temporada 03», «S3»…);
+    2. si hay otras temporadas, la misma convención (palabra y ceros) con este número;
+    3. si la serie no usa carpetas de temporada y tiene vídeos sueltos, None (al lado de ellos);
+    4. si no, `por_defecto` (la de la plantilla)."""
+    try:
+        hijos = list(carpeta_obra.iterdir())
+    except OSError:
+        return por_defecto
+    dirs = [h.name for h in hijos if h.is_dir()]
+    for d in dirs:
+        if temporada == 0 and RE_CARPETA_ESPECIALES.match(d):
+            return d
+        m = RE_CARPETA_TEMPORADA.match(d)
+        if m and int(m.group(2)) == temporada:
+            return d
+    modelos = [m for d in dirs if (m := RE_CARPETA_TEMPORADA.match(d)) and int(m.group(2)) > 0]
+    if modelos:
+        m = modelos[0]
+        nombre, num = m.group(0), m.group(2)
+        ancho = len(num) if num.startswith("0") else 1
+        return nombre[: m.start(2)] + f"{temporada:0{ancho}d}"
+    if any(h.is_file() and h.suffix.lower() in EXT_VIDEO for h in hijos):
+        return None
+    return por_defecto
+
+
 def ruta_destino(obra: DestinoObra, ext: str, calidad: str, temporada: int | None = None,
                  episodio: int | None = None, formatos: dict[str, str] | None = None) -> Path:
     plantilla = (formatos or FORMATOS_DEFECTO)[obra.tipo]
@@ -119,6 +152,9 @@ def ruta_destino(obra: DestinoObra, ext: str, calidad: str, temporada: int | Non
               for i, p in enumerate(PurePosixPath(rel).parts)]
     if obra.carpeta and len(partes) > 1:
         partes[0] = obra.carpeta
+    if obra.tipo == "serie" and len(partes) == 3 and temporada is not None:
+        carpeta = carpeta_temporada(Path(obra.raiz, partes[0]), temporada, partes[1])
+        partes = [partes[0], partes[2]] if carpeta is None else [partes[0], carpeta, partes[2]]
     return Path(obra.raiz, *partes)
 
 
@@ -149,7 +185,11 @@ def importar(
     calidad: str,
     parsear: ParsearEpisodios,
     formatos: dict[str, str] | None = None,
+    oficial: Callable[[int, int], tuple[int, int]] | None = None,
 ) -> list[Importado]:
+    """`parsear` devuelve temporada/episodios en numeración TMDB (la de la BD); `oficial`
+    traduce a la numeración con la que se nombra el fichero en la biblioteca (la del tracker
+    y Sonarr: boticaria «Season 03/S03E06» y no «Season 01/S01E54»)."""
     videos = ficheros_video(carpeta_descarga)
     if not videos:
         raise ErrorImportacion(f"Sin vídeos importables en {carpeta_descarga}")
@@ -177,7 +217,8 @@ def importar(
         ep = episodios[0]
         if buscados and ep not in buscados:
             continue
-        dest = ruta_destino(obra, v.suffix, calidad, temporada, ep, formatos)
+        nt, ne = oficial(temporada, ep) if oficial else (temporada, ep)
+        dest = ruta_destino(obra, v.suffix, calidad, nt, ne, formatos)
         existia, st = enlazar(v, dest)
         hechos.append(Importado(v, dest, st.st_size, st.st_dev, st.st_ino, temporada, ep, existia))
         _enlazar_subs(v, dest)

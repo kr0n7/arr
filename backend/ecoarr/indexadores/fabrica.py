@@ -11,11 +11,12 @@ from .huella import construir_huella
 from .modelos import ConfigIndexador
 from .plantilla import Plantilla
 from .sesiones import AlmacenSesiones
-from .web import MotorWeb, PuntoTorrent
+from .web import MotorWeb, PuntoTorrent, UnionFansub
 
 TIPOS: dict[str, type[Adaptador]] = {
     "hdolimpo": HDOlimpo,
     "puntotorrent": PuntoTorrent,
+    "unionfansub": UnionFansub,
     "manual": MotorWeb,
 }
 
