@@ -1,6 +1,6 @@
 from sqlalchemy import select
 
-from ecoarr.models import Alias, Trabajo
+from sparrow.models import Alias, Trabajo
 
 
 async def _trabajos(sesion, tipo):
@@ -87,7 +87,7 @@ async def test_indexadores_presupuesto_defecto(admin):
     tipos = {t["tipo"]: t for t in (await admin.get("/api/v1/indexadores/tipos")).json()}
     assert set(tipos) == {"hdolimpo", "puntotorrent", "unionfansub", "manual"}
     assert tipos["hdolimpo"]["secreto_presente"] is True
-    assert tipos["unionfansub"]["perfil_huella"] == "ecoarr" and tipos["unionfansub"]["presupuesto"]["max_consultas"] == 30
+    assert tipos["unionfansub"]["perfil_huella"] == "identificado" and tipos["unionfansub"]["presupuesto"]["max_consultas"] == 30
     assert (await admin.delete(f"/api/v1/indexadores/{i['id']}")).status_code == 204
     assert [x["nombre"] for x in (await admin.get("/api/v1/indexadores")).json()] == ["Otro"]
 

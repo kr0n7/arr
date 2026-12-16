@@ -1,7 +1,7 @@
-from ecoarr.catalogo.emparejar import consultas_texto, emparejar, filtrar_releases
-from ecoarr.catalogo.modelos import Alias, Obra, OrigenAlias, TipoObra
-from ecoarr.catalogo.normalizar import normalizar, similitud
-from ecoarr.catalogo.parser import parsear_release
+from sparrow.catalogo.emparejar import consultas_texto, emparejar, filtrar_releases
+from sparrow.catalogo.modelos import Alias, Obra, OrigenAlias, TipoObra
+from sparrow.catalogo.normalizar import normalizar, similitud
+from sparrow.catalogo.parser import parsear_release
 
 
 def _alias(t, origen, pais=None):

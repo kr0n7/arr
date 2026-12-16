@@ -5,12 +5,12 @@ import os
 import httpx
 import pytest
 
-from ecoarr.descargas.importacion import (
+from sparrow.descargas.importacion import (
     DestinoObra, ErrorImportacion, MapeoRutas, importar, ruta_destino,
 )
-from ecoarr.descargas.seed import ReglaSeed, puede_quitarse
-from ecoarr.descargas.seguimiento import siguiente_paso
-from ecoarr.descargas.transmission import Torrent, Transmission
+from sparrow.descargas.seed import ReglaSeed, puede_quitarse
+from sparrow.descargas.seguimiento import siguiente_paso
+from sparrow.descargas.transmission import Torrent, Transmission
 
 
 class RPCFalso:
@@ -29,7 +29,7 @@ class RPCFalso:
             return httpx.Response(200, json={"result": "success", "arguments": {"torrents": [{
                 "id": 1, "hashString": "abcdef", "name": "x", "status": 6, "percentDone": 1.0,
                 "uploadRatio": 1.2, "secondsSeeding": 10, "downloadDir": "/volume1/plex/downloads",
-                "labels": ["ecoarr"], "error": 0, "errorString": "", "files": [{"name": "x/a.mkv", "length": 5}]}]}})
+                "labels": ["sparrow"], "error": 0, "errorString": "", "files": [{"name": "x/a.mkv", "length": 5}]}]}})
         return httpx.Response(200, json={"result": "success", "arguments": {}})
 
 
@@ -39,14 +39,14 @@ async def test_transmission_session_id_y_etiqueta():
     h, dup = await t.anadir(torrent=b"d4:infoe", carpeta="/volume1/plex/downloads")
     assert (h, dup) == ("abcdef", False)
     args = rpc.cuerpos[0]["arguments"]
-    assert base64.b64decode(args["metainfo"]) == b"d4:infoe" and args["labels"] == ["ecoarr"]
+    assert base64.b64decode(args["metainfo"]) == b"d4:infoe" and args["labels"] == ["sparrow"]
     (tor,) = await t.torrents(["abcdef"])
     assert tor.terminado and tor.estado == "sembrando" and tor.ficheros[0]["nombre"] == "x/a.mkv"
 
 
 def _t(**kw):
     base = dict(id=1, hash="h", nombre="n", estado="descargando", progreso=0.5, ratio=0.0,
-                segundos_seed=0, carpeta="/d", etiquetas=["ecoarr"], terminado=False)
+                segundos_seed=0, carpeta="/d", etiquetas=["sparrow"], terminado=False)
     base.update(kw)
     return Torrent(**base)
 
@@ -62,7 +62,7 @@ def test_maquina_de_estados():
     assert (p.estado, p.accion) == ("eliminada", "quitar")
     # mínimo del tracker (4 días) manda aunque el ratio se cumpla
     assert siguiente_paso("importada", _t(terminado=True, ratio=3, segundos_seed=3600), r, 345600).accion is None
-    # lo que no lleva la etiqueta ecoarr no se quita
+    # lo que no lleva la etiqueta propia no se quita
     assert siguiente_paso("importada", _t(terminado=True, ratio=3, etiquetas=["manual"]), r).accion is None
 
 
@@ -132,7 +132,7 @@ def test_subs_con_corchetes_en_el_nombre(tmp_path):
 
 
 def test_carpeta_existente_de_la_obra():
-    from ecoarr.descargas.importacion import carpeta_existente
+    from sparrow.descargas.importacion import carpeta_existente
 
     rutas = ["/v/Series/Boticaria/Season 01/a.mkv", "/v/Series/Boticaria/Season 02/b.mkv", "/v/Otra/x.mkv"]
     assert carpeta_existente("/v/Series", rutas) == "Boticaria"
@@ -142,10 +142,10 @@ def test_carpeta_existente_de_la_obra():
 
 
 def test_ajena_nunca_se_quita_y_no_se_borra_fuera_de_downloads():
-    from ecoarr.descargas.importacion import dentro_de
+    from sparrow.descargas.importacion import dentro_de
 
     t = Torrent(id=1, hash="h", nombre="x", estado="sembrando", progreso=1.0, ratio=9.0, segundos_seed=10**8,
-                carpeta="/volume1/plex/downloads/radarr", etiquetas=["ecoarr"], terminado=True)
+                carpeta="/volume1/plex/downloads/radarr", etiquetas=["sparrow"], terminado=True)
     assert siguiente_paso("importada", t, ReglaSeed()).accion == "quitar"
     assert siguiente_paso("importada", t, ReglaSeed(), propia=False).accion is None
     assert dentro_de("/volume1/plex/downloads/radarr", "/volume1/plex/downloads")
@@ -156,7 +156,7 @@ def test_ajena_nunca_se_quita_y_no_se_borra_fuera_de_downloads():
 
 
 def test_ruta_para_plex():
-    from ecoarr.descargas.plex import ruta_para_plex
+    from sparrow.descargas.plex import ruta_para_plex
 
     rutas = {"local": "/volume1/plex", "remota": "/data"}
     assert ruta_para_plex("/volume1/plex/Series/Boticaria/Season 01", rutas) == "/data/Series/Boticaria/Season 01"
@@ -167,10 +167,10 @@ def test_ruta_para_plex():
 
 def test_importar_serie_con_mapa_casa_en_tmdb_y_nombra_en_oficial(tmp_path):
     """Boticaria: el fichero «S03E06» es el episodio TMDB S01E54 y se guarda como Season 03/S03E06."""
-    from ecoarr.catalogo.numeracion import MapaTemporadas
-    from ecoarr.catalogo.parser import parsear_release
-    from ecoarr.descargas.importacion import DestinoObra, importar
-    from ecoarr.indexadores.numeracion_obra import Numeracion
+    from sparrow.catalogo.numeracion import MapaTemporadas
+    from sparrow.catalogo.parser import parsear_release
+    from sparrow.descargas.importacion import DestinoObra, importar
+    from sparrow.indexadores.numeracion_obra import Numeracion
 
     num = Numeracion.desde(MapaTemporadas.desde_texto("1: 1-24\n2: 25-48\n3: 49-"), [(1, n) for n in range(1, 61)])
     descarga = tmp_path / "dl" / "Boticaria S03E06 1080p"
@@ -190,7 +190,7 @@ def test_importar_serie_con_mapa_casa_en_tmdb_y_nombra_en_oficial(tmp_path):
 
 
 def test_carpeta_de_temporada_respeta_lo_que_hay_en_disco(tmp_path):
-    from ecoarr.descargas.importacion import carpeta_temporada
+    from sparrow.descargas.importacion import carpeta_temporada
 
     serie = tmp_path / "Boticaria"
     (serie / "Season 3").mkdir(parents=True)
@@ -210,10 +210,10 @@ def test_carpeta_de_temporada_respeta_lo_que_hay_en_disco(tmp_path):
 
 
 def test_importar_reutiliza_season_3_de_sonarr(tmp_path):
-    from ecoarr.catalogo.numeracion import MapaTemporadas
-    from ecoarr.catalogo.parser import parsear_release
-    from ecoarr.descargas.importacion import DestinoObra, importar
-    from ecoarr.indexadores.numeracion_obra import Numeracion
+    from sparrow.catalogo.numeracion import MapaTemporadas
+    from sparrow.catalogo.parser import parsear_release
+    from sparrow.descargas.importacion import DestinoObra, importar
+    from sparrow.indexadores.numeracion_obra import Numeracion
 
     num = Numeracion.desde(MapaTemporadas.desde_texto("1: 1-24\n2: 25-48\n3: 49-"), [(1, n) for n in range(1, 61)])
     serie = tmp_path / "Series" / "Los diarios de la boticaria (2023)"

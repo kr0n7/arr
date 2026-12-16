@@ -1,3 +1,4 @@
 #!/command/with-contenv bash
+source /etc/s6-overlay/scripts/entorno
 cd /app/backend
-exec s6-setuidgid ecoarr python -m ecoarr.worker
+exec s6-setuidgid sparrow python -m sparrow.worker

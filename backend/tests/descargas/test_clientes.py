@@ -4,12 +4,12 @@ import hashlib
 import httpx
 import pytest
 
-from ecoarr import secretos
-from ecoarr.descargas import clientes
-from ecoarr.descargas.cliente import ErrorCliente, hash_magnet, info_hash
-from ecoarr.descargas.qbittorrent import QBittorrent
-from ecoarr.indexadores import servicio
-from ecoarr.models import Cliente
+from sparrow import secretos
+from sparrow.descargas import clientes
+from sparrow.descargas.cliente import ErrorCliente, hash_magnet, info_hash
+from sparrow.descargas.qbittorrent import QBittorrent
+from sparrow.indexadores import servicio
+from sparrow.models import Cliente
 
 
 TORRENT = b"d8:announce3:url4:infod4:name1:x6:lengthi5eee"
@@ -48,7 +48,7 @@ class QB:
             return httpx.Response(200, json=[t for t in self.torrents if not hs or t["hash"] in hs.split("|")])
         if ruta == "/api/v2/torrents/add":
             self.torrents.append({"hash": HASH, "name": "x", "state": "downloading", "progress": 0.5, "ratio": 0,
-                                  "seeding_time": 0, "save_path": "/dl/pelis/", "tags": "ecoarr, radarr"})
+                                  "seeding_time": 0, "save_path": "/dl/pelis/", "tags": "sparrow, radarr"})
             return httpx.Response(200, text="Ok.")
         if ruta == "/api/v2/torrents/delete":
             self.torrents = []
@@ -60,11 +60,11 @@ async def test_qbittorrent_ciclo():
     qb = QB()
     c = QBittorrent("http://qb:8080/", "u", "p", transporte=httpx.MockTransport(qb))
     assert await c.version() == "v5.0.2 (api 2.11.2)"
-    h, dup = await c.anadir(torrent=TORRENT, carpeta="/dl/pelis", etiquetas=["ecoarr", "radarr"])
+    h, dup = await c.anadir(torrent=TORRENT, carpeta="/dl/pelis", etiquetas=["sparrow", "radarr"])
     assert (h, dup) == (HASH, False)
     assert (await c.anadir(torrent=TORRENT))[1] is True  # duplicado: no se vuelve a añadir
     [t] = await c.torrents([HASH])
-    assert t.estado == "descargando" and t.carpeta == "/dl/pelis" and t.etiquetas == ["ecoarr", "radarr"]
+    assert t.estado == "descargando" and t.carpeta == "/dl/pelis" and t.etiquetas == ["sparrow", "radarr"]
     await c.quitar(HASH, borrar_datos=False)
     assert await c.torrents() == []
     assert qb.logins == 1
@@ -140,7 +140,7 @@ async def test_api_carpetas_biblioteca(admin):
 
 
 def test_raiz_anime():
-    from ecoarr.descargas.importacion import ErrorImportacion, raiz_por_defecto
+    from sparrow.descargas.importacion import ErrorImportacion, raiz_por_defecto
 
     r = {"pelicula": "/p", "serie": "/s", "anime_serie": "/a"}
     assert raiz_por_defecto(r, "serie", anime=True) == "/a"

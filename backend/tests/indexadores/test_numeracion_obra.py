@@ -1,7 +1,7 @@
 """Numeración oficial (mapa de temporadas) frente a TMDB al buscar y decidir."""
-from ecoarr.catalogo.numeracion import MapaTemporadas
-from ecoarr.catalogo.parser import parsear_release
-from ecoarr.indexadores.numeracion_obra import Numeracion
+from sparrow.catalogo.numeracion import MapaTemporadas
+from sparrow.catalogo.parser import parsear_release
+from sparrow.indexadores.numeracion_obra import Numeracion
 
 # Boticaria real: TMDB 1 temporada de 60; oficiales 1:1-24, 2:25-48, 3:49-
 MAPA = MapaTemporadas.desde_texto("1: 1-24\n2: 25-48\n3: 49-")

@@ -5,12 +5,12 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 import pytest
 
-from ecoarr.indexadores.hdolimpo import HDOlimpo, keywords
-from ecoarr.indexadores.http import ClienteIndexador
-from ecoarr.indexadores.huella import construir_huella
-from ecoarr.indexadores.modelos import ConfigIndexador, Consulta, Origen
-from ecoarr.indexadores.base import ErrorLogin
-from ecoarr.indexadores.sesiones import SesionesEnMemoria
+from sparrow.indexadores.hdolimpo import HDOlimpo, keywords
+from sparrow.indexadores.http import ClienteIndexador
+from sparrow.indexadores.huella import construir_huella
+from sparrow.indexadores.modelos import ConfigIndexador, Consulta, Origen
+from sparrow.indexadores.base import ErrorLogin
+from sparrow.indexadores.sesiones import SesionesEnMemoria
 from tests.indexadores.falsos import Grabadora, ReservarFalso, sin_espera
 
 UA = "Prowlarr/2.0.0.0 (alpine 3.22.0)"
@@ -97,7 +97,7 @@ async def test_grab_y_presupuesto():
 
 
 async def test_sin_ua_de_prowlarr_no_hay_peticion():
-    from ecoarr.indexadores.huella import HuellaIncompleta
+    from sparrow.indexadores.huella import HuellaIncompleta
 
     cfg = ConfigIndexador(id=1, nombre="x", tipo="hdolimpo", url_base="https://x/")
     with pytest.raises(HuellaIncompleta):

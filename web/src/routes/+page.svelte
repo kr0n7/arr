@@ -9,7 +9,7 @@
 	const destacado = $derived(data.secciones[0]?.items.find((t) => t.estado === 'no_disponible') ?? data.secciones[0]?.items[0]);
 </script>
 
-<svelte:head><title>Inicio · Eco ARR</title></svelte:head>
+<svelte:head><title>Inicio · Sparrow</title></svelte:head>
 
 {#if destacado}
 	<a class="hero" href="/titulo/{destacado.tipo}/{destacado.tmdb_id}">

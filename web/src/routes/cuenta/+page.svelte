@@ -45,7 +45,7 @@
 	}
 </script>
 
-<svelte:head><title>Cuenta · Eco ARR</title></svelte:head>
+<svelte:head><title>Cuenta · Sparrow</title></svelte:head>
 
 <div class="contenedor">
 	<h1>Cuenta</h1>
@@ -73,7 +73,7 @@
 
 	<section class="tarjeta">
 		<h2>Tokens de API</h2>
-		<p class="tenue pequeno">Para scripts u otras herramientas: cabecera <code>Authorization: Bearer eco_…</code>. El token se muestra una sola vez.</p>
+		<p class="tenue pequeno">Para scripts u otras herramientas: cabecera <code>Authorization: Bearer spw_…</code>. El token se muestra una sola vez.</p>
 		<form class="crear" onsubmit={crear}>
 			<input class="campo" placeholder="Nombre (p. ej. home-assistant)" bind:value={nombre} maxlength="60" required />
 			<select class="campo" bind:value={ambito} aria-label="Ámbito">
@@ -93,7 +93,7 @@
 				<li class="fila">
 					<div>
 						<strong>{t.nombre}</strong> <span class="tenue pequeno">{t.ambito}</span>
-						<div class="tenue pequeno">eco_{t.prefijo}_… · creado {haceCuanto(t.creado)}{t.ultimo_uso ? ` · usado ${haceCuanto(t.ultimo_uso)}` : ' · sin usar'}</div>
+						<div class="tenue pequeno">spw_{t.prefijo}_… · creado {haceCuanto(t.creado)}{t.ultimo_uso ? ` · usado ${haceCuanto(t.ultimo_uso)}` : ' · sin usar'}</div>
 					</div>
 					<button class="boton secundario" onclick={() => revocar(t.id)}>Revocar</button>
 				</li>

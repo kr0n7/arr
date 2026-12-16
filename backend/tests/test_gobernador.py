@@ -3,8 +3,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from ecoarr.indexadores.gobernador import PresupuestoAgotado, reservar, uso
-from ecoarr.models import Ajuste, Indexador, Llamada, Presupuesto
+from sparrow.indexadores.gobernador import PresupuestoAgotado, reservar, uso
+from sparrow.models import Ajuste, Indexador, Llamada, Presupuesto
 
 
 async def _indexador(s, *presup, activo=True):
@@ -103,7 +103,7 @@ async def test_presupuesto_global(sesion):
 async def test_concurrencia_no_se_pasa(sesion):
     import asyncio
 
-    from ecoarr import db
+    from sparrow import db
 
     iid = await _indexador(sesion, {"ventana_segundos": 3600, "max_consultas": 5})
 

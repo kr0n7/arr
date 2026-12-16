@@ -5,8 +5,8 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from ecoarr.catalogo.servicio import AliasEnMemoria, Catalogo
-from ecoarr.catalogo.tmdb import URL_BASE, ClienteTMDB
+from sparrow.catalogo.servicio import AliasEnMemoria, Catalogo
+from sparrow.catalogo.tmdb import URL_BASE, ClienteTMDB
 
 PELI_SENOR = {
     "id": 120, "title": "El señor de los anillos: La comunidad del anillo",

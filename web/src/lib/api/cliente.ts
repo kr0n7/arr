@@ -68,7 +68,7 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 	async function req<T>(metodo: string, ruta: string, cuerpo?: unknown): Promise<T> {
 		const h = new Headers({ accept: 'application/json' });
 		if (token) h.set('authorization', `Bearer ${token}`);
-		else if (metodo !== 'GET') h.set('x-requested-with', 'ecoarr');
+		else if (metodo !== 'GET') h.set('x-requested-with', 'sparrow');
 		if (cuerpo !== undefined) h.set('content-type', 'application/json');
 		const r = await fetch(base + ruta, {
 			method: metodo,

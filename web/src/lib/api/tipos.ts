@@ -51,7 +51,7 @@ export interface TokenCreado extends Token {
 /* ---------- Catálogo (/api/v1/catalogo/*, docs/CATALOGO.md, rama claude/project-thread-3lxlh7) ---------- */
 
 /** Estado del título en la biblioteca local, calculado por el backend. */
-/** vigilado = la sigue Eco ARR (o la seguía Sonarr/Radarr) sin que nadie la haya pedido. */
+/** vigilado = la sigue Sparrow (o la seguía Sonarr/Radarr) sin que nadie la haya pedido. */
 export type EstadoBiblioteca = 'no_disponible' | 'vigilado' | 'pedido' | 'descargando' | 'parcial' | 'disponible';
 
 export interface ItemCatalogo {
@@ -188,7 +188,7 @@ export interface Evento {
 	fecha: string;
 }
 
-export type PerfilHuella = 'automatismo' | 'usuario' | 'ecoarr';
+export type PerfilHuella = 'automatismo' | 'usuario' | 'identificado';
 
 export interface PresupuestoIn {
 	ventana_segundos: number;

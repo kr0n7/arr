@@ -1,7 +1,7 @@
 {
-  "name": "ecoarr-web",
+  "name": "sparrow-web",
   "version": "1.0.0",
-  "description": "Eco ARR: GUI web (novedades, búsqueda y peticiones)",
+  "description": "Sparrow: GUI web (novedades, búsqueda, peticiones y ajustes)",
   "scripts": {
     "dev": "vite dev --host",
     "dev:mock": "vite dev --host --mode mock",

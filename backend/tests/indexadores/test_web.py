@@ -4,14 +4,14 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 import pytest
 
-from ecoarr.indexadores import web
-from ecoarr.indexadores.base import ErrorLogin
-from ecoarr.indexadores.http import ClienteIndexador
-from ecoarr.indexadores.huella import construir_huella
-from ecoarr.indexadores.modelos import ConfigIndexador, Consulta, Origen, PerfilHuella
-from ecoarr.indexadores.plantillas import UNIONFANSUB
-from ecoarr.indexadores.sesiones import SesionesEnMemoria
-from ecoarr.indexadores.web import MotorWeb, PuntoTorrent
+from sparrow.indexadores import web
+from sparrow.indexadores.base import ErrorLogin
+from sparrow.indexadores.http import ClienteIndexador
+from sparrow.indexadores.huella import construir_huella
+from sparrow.indexadores.modelos import ConfigIndexador, Consulta, Origen, PerfilHuella
+from sparrow.indexadores.plantillas import UNIONFANSUB
+from sparrow.indexadores.sesiones import SesionesEnMemoria
+from sparrow.indexadores.web import MotorWeb, PuntoTorrent
 from tests.indexadores.falsos import Grabadora, ReservarFalso, sin_espera
 
 UA = "Prowlarr/2.0.0.0 (alpine 3.22.0)"
@@ -81,7 +81,7 @@ async def test_relogin_si_la_sesion_caduca():
     assert [l.tipo for l in res.llamadas] == ["consulta", "login", "consulta"]
 
 
-# ---- UnionFansub (perfil ecoarr, plantilla predefinida, formulario) ----
+# ---- UnionFansub (perfil identificado, plantilla predefinida, formulario) ----
 
 UF_LOGIN = '''<html><form action="member.php" method="post">
 <input name="action" value="do_login"><input name="my_post_key" value="k123">
@@ -98,7 +98,7 @@ def uf(responder, cookie_modo=False):
     if cookie_modo:
         pl.login.modo = "cookie"
     cfg = ConfigIndexador(id=3, nombre="UF", tipo="manual", url_base="https://torrent.unionfansub.com/",
-                          perfil=PerfilHuella.ECOARR,
+                          perfil=PerfilHuella.IDENTIFICADO,
                           ajustes={"plantilla": pl.model_dump()},
                           secretos={"usuario": "javi", "password": "pw", "cookie": "mybbuser=abc; sid=1"})
     g = Grabadora(responder)
@@ -129,7 +129,7 @@ async def test_unionfansub_formulario_huella_y_cache():
     assert str(post.url) == "https://foro.unionfansub.com/member.php"
     datos = dict(parse_qsl(post.content.decode()))
     assert datos["my_post_key"] == "k123" and datos["username"] == "javi" and datos["remember"] == "yes"
-    assert busq.headers["user-agent"].startswith("EcoARR/")
+    assert busq.headers["user-agent"].startswith("Sparrow/")
     assert parse_qsl(urlsplit(str(busq.url)).query) == [
         ("c1", "1"), ("incldead", "1"), ("sort", "4"), ("type", "desc"), ("search", "Ranma"),
     ]
@@ -153,7 +153,7 @@ async def test_unionfansub_cookie_caducada():
     assert len(g.peticiones) == 1
 
 
-async def test_descarga_ecoarr_lleva_referer_de_ficha():
+async def test_descarga_identificado_lleva_referer_de_ficha():
     def resp(req):
         if "download.php" in req.url.path:
             return httpx.Response(200, content=b"d4:infoe")
@@ -167,7 +167,7 @@ async def test_descarga_ecoarr_lleva_referer_de_ficha():
 
 
 def test_perfil_usuario_exige_cabeceras():
-    from ecoarr.indexadores.huella import HuellaIncompleta
+    from sparrow.indexadores.huella import HuellaIncompleta
 
     cfg = ConfigIndexador(id=4, nombre="x", tipo="manual", url_base="https://x/", perfil=PerfilHuella.USUARIO)
     with pytest.raises(HuellaIncompleta):
@@ -188,7 +188,7 @@ async def test_probar_unionfansub_son_tres_peticiones():
 def test_fecha_relativa_de_unionfansub():
     from datetime import datetime, timedelta, timezone
 
-    from ecoarr.indexadores.util import parse_hace, parse_tamano
+    from sparrow.indexadores.util import parse_hace, parse_tamano
 
     ahora = datetime(2026, 12, 15, 20, 0, tzinfo=timezone.utc)
     assert parse_hace("4h57m", ahora) == ahora - timedelta(hours=4, minutes=57)
@@ -197,10 +197,10 @@ def test_fecha_relativa_de_unionfansub():
 
 
 def test_tipo_unionfansub_usa_su_plantilla_sin_ajustes():
-    from ecoarr.indexadores.fabrica import crear_adaptador
-    from ecoarr.indexadores.web import UnionFansub
+    from sparrow.indexadores.fabrica import crear_adaptador
+    from sparrow.indexadores.web import UnionFansub
 
     cfg = ConfigIndexador(id=5, nombre="UnionFansub", tipo="unionfansub", url_base="https://torrent.unionfansub.com/",
-                          perfil=PerfilHuella.ECOARR, secretos={"usuario": "javi", "password": "pw"})
+                          perfil=PerfilHuella.IDENTIFICADO, secretos={"usuario": "javi", "password": "pw"})
     a = crear_adaptador(cfg, ReservarFalso(), SesionesEnMemoria(), None)
     assert isinstance(a, UnionFansub) and a.p.nombre == "Union Fansub" and a.admite_rss is False

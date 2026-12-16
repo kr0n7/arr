@@ -16,13 +16,13 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: ecoarr
-          POSTGRES_DB: ecoarr_test
+          POSTGRES_USER: sparrow
+          POSTGRES_DB: sparrow_test
           # BD efímera de CI, sin contraseña (solo accesible desde el runner)
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ecoarr" --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd "pg_isready -U sparrow" --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -35,10 +35,10 @@ jobs:
       - name: Migraciones al día con los modelos
         run: alembic upgrade head && alembic check
         env:
-          ECOARR_BD_URL: postgresql+asyncpg://ecoarr@localhost:5432/ecoarr_test
+          SPARROW_BD_URL: postgresql+asyncpg://sparrow@localhost:5432/sparrow_test
       - run: pytest -q
         env:
-          ECOARR_BD_URL: postgresql+asyncpg://ecoarr@localhost:5432/ecoarr_test
+          SPARROW_BD_URL: postgresql+asyncpg://sparrow@localhost:5432/sparrow_test
 
   imagen:
     needs: backend
@@ -56,8 +56,10 @@ jobs:
         with:
           context: .
           push: ${{ github.event_name == 'push' }}
+          # «ecoarr» se sigue publicando para las instalaciones con el nombre anterior.
           tags: |
+            ghcr.io/${{ github.repository_owner }}/sparrow:latest
+            ghcr.io/${{ github.repository_owner }}/sparrow:${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/ecoarr:latest
-            ghcr.io/${{ github.repository_owner }}/ecoarr:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

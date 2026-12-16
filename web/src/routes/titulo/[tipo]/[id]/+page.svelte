@@ -169,7 +169,7 @@
 	}
 </script>
 
-<svelte:head><title>{f.titulo} · Eco ARR</title></svelte:head>
+<svelte:head><title>{f.titulo} · Sparrow</title></svelte:head>
 
 <article>
 	<div class="cabecera">

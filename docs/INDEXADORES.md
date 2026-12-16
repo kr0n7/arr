@@ -1,69 +1,94 @@
-# Indexadores, decisión, descargas y subtítulos
+# Indexadores, límites y decisión
 
-Código: `backend/ecoarr/{indexadores,decision,descargas,subtitulos}`. Tests: `cd backend && python -m pytest tests/indexadores tests/decision tests/descargas tests/subtitulos` (Postgres de pruebas, como el resto). **Ninguna prueba toca un tracker real**: todo va con `httpx.MockTransport`.
+Un indexador es un tracker torrent donde Sparrow busca releases. Se gestionan en **Cuenta › Indexadores** o por API (`/api/v1/indexadores`). Las credenciales van en el fichero de secretos, en la sección que indiques en la ficha del indexador.
 
-## Flujo
+## Tipos
 
-`peticiones.procesar` → buscar en cada indexador activo (siempre dentro de `reservar()` del gobernador) → parsear y emparejar con `ecoarr.catalogo` → reglas de decisión → `.torrent`/magnet a Transmission con etiqueta `ecoarr` → `descargas.seguimiento` (cada 60 s) → hardlink a la biblioteca + aviso a Plex → `subtitulos.buscar` si no hay audio ni subs en castellano → quitar de Transmission solo cuando se cumple el seed.
-
-Gasto de presupuesto: HD-Olimpo 1 consulta por `tmdbId` (+ temporada). Indexadores de texto: título es-ES y, si no aparece la obra, original/alias (máx. `max_variantes`, 2 por defecto). Una temporada se busca una sola vez y de esos resultados se elige el pack o cada episodio. `indexadores.rss` no hace ni una consulta si no hay peticiones pendientes.
-
-## Huella por indexador (`indexador.perfil_huella`)
-
-| Perfil | Para | Qué envía |
+| Tipo | Para | Credenciales |
 |---|---|---|
-| `automatismo` | HD-Olimpo, PuntoTorrent | Lo mismo que Prowlarr: `User-Agent` del ajuste `indexadores.prowlarr_user_agent`, `Accept-Encoding: gzip, br`, HTTP/2 si lo hay, sin `Accept` ni `Referer` en búsquedas, `Referer` = web en el login, rutas y parámetros de las definiciones `hdolimpo-api.yml` y `puntotorrent.yml` en el mismo orden. Sin ese ajuste no sale ninguna petición. |
-| `ecoarr` | UnionFansub (decisión de Javi) | `User-Agent: EcoARR/<versión> (+bajo demanda)`. Sin RSS, solo búsquedas de peticiones, caché de 12 h, presupuesto 30 consultas / 5 grabs al día, 30 s entre peticiones más hasta 5 s aleatorios. |
-| `usuario` | Trackers que piden aspecto de navegador | `User-Agent` y `Accept-Language` obligatorios (los pones tú), `Accept` de navegador, `Referer` de la propia web, 60/5 al día, 20 s + hasta 25 s aleatorios. No ejecuta JS ni iguala la huella TLS de un navegador. |
+| API (UNIT3D) | Trackers con la API de UNIT3D | `token` |
+| Web con plantilla (`manual`) | Cualquier tracker HTML: la plantilla dice cómo entrar, buscar y leer la tabla de resultados | `usuario` + `password`, o `cookie` |
+| Predefinidos | Algunos trackers web con plantilla incluida, listos para dar de alta | `usuario` + `password` |
 
-## Autenticación (por indexador)
+La lista de tipos disponibles, con la URL, las claves de secretos, el perfil y el presupuesto propuestos, sale en la GUI al añadir y en `GET /api/v1/indexadores/tipos`.
 
-- **Token** (HD-Olimpo): `[hdolimpo] token`.
-- **Usuario y contraseña**: modo `post` (PuntoTorrent, igual que Prowlarr) o `formulario` (lee el formulario y sus campos ocultos y lo envía; UnionFansub). Cookies de sesión en `$ECOARR_DATOS/sesiones/<id>.json` (0600, 30 días), no en la BBDD. Si la sesión caduca se hace un único relogin.
-- **Cookie** pegada a mano (`[seccion] cookie = "a=1; b=2"`): alternativa para cualquier web. Si caduca, avisa y no reintenta.
+### Plantilla de un indexador web
 
-## Indexador definido a mano (tipo `manual`)
+Va en `ajustes.plantilla` (JSON). Es un subconjunto de las definiciones Cardigann, en español:
 
-La definición va en `indexador.ajustes.plantilla` (JSON, se valida con `fabrica.validar_plantilla` para el formulario de la web). Es un subconjunto de las definiciones Cardigann de Prowlarr: login, búsqueda (ruta, parámetros en orden, categorías), selector de filas y selector CSS de cada campo (`titulo`, `descarga`, `detalles`, `tamano`, `seeders`, `leechers`, `grabs`, `fecha`, `categoria`), casos para freeleech y ritmo (`rss`, `cache_minutos`). Plantillas listas en `indexadores/plantillas.py`: `PUNTOTORRENT` y `UNIONFANSUB`.
+| Bloque | Qué define |
+|---|---|
+| `login` | `modo`: `ninguno`, `cookie` (pegada en secretos), `post` (envía los campos) o `formulario` (lee el formulario y sus campos ocultos y lo envía); `ruta`, `campos` con `{usuario}` y `{password}`, `selector_error` y `prueba` (ruta y selector que indica sesión válida) |
+| `busqueda` | `ruta`, `metodo`, `parametros` en orden (con `{texto}`), posición de las categorías, filtros de texto y si añadir `S01E02` |
+| `categorias` | Cómo van en la URL (`repetir` o `unir` con separador) e ids por tipo de obra (`pelicula`, `serie`) |
+| `filas` | Selector CSS de cada resultado |
+| `titulo`, `descarga`, `detalles`, `tamano`, `seeders`, `leechers`, `grabs`, `categoria`, `fecha` | Selector CSS, atributo, reemplazos, regex o parámetro de URL de cada campo |
+| `factor_descarga`, `factor_subida` | Freeleech según qué selector exista en la fila |
+| `ritmo` | `rss` (si participa en la ronda de RSS), `cache_minutos`, `max_paginas` |
 
-Alta de UnionFansub: tipo propio `unionfansub` (usa la plantilla `UNIONFANSUB`, no hace falta `ajustes.plantilla`). Desde la web: Cuenta → Indexadores → Añadir → UnionFansub, que ya propone perfil `ecoarr` y 30 consultas / 5 descargas al día. Por API:
+La plantilla se valida al guardar. Las cookies de sesión se guardan en `/data/sesiones/<id>.json` (0600, 30 días), no en la base. Si la sesión caduca se hace un único relogin; si una cookie pegada a mano caduca, se avisa y no se reintenta.
 
-```json
-{"nombre": "UnionFansub", "tipo": "unionfansub", "url_base": "https://torrent.unionfansub.com/",
- "perfil_huella": "ecoarr", "secreto_ref": "unionfansub"}
+## Límite de peticiones (presupuestos)
+
+Cada indexador tiene uno o varios presupuestos:
+
+| Campo | Significado |
+|---|---|
+| `ventana_segundos` | Ventana deslizante (p. ej. 86400 = un día) |
+| `max_consultas` | Búsquedas máximas en la ventana (vacío = sin límite) |
+| `max_grabs` | Descargas de `.torrent` máximas en la ventana |
+| `intervalo_min_segundos` | Pausa mínima entre dos peticiones al mismo indexador |
+
+Garantías:
+
+- Toda petición de red a un indexador (login, búsqueda, RSS, descarga, prueba) pasa por el gobernador, que **reserva el hueco antes de salir**. Una petición que se cuelga también cuenta.
+- Sin presupuesto no hay petición: el trabajo se reprograma para el momento en que vuelve a haber hueco (`libre_desde`).
+- El bloqueo es de PostgreSQL, así que vale aunque haya varios procesos.
+- Además: **presupuesto global** opcional que suma todos los indexadores y **pausa global** (ajustes `indexadores.presupuesto_global` e `indexadores.pausa_global`).
+- Cada llamada queda registrada (tipo, origen, resultado, código HTTP, latencia): `GET /api/v1/indexadores/{id}/llamadas`. El uso actual de cada ventana sale en la GUI y en `GET /api/v1/indexadores/{id}/presupuestos`.
+
+Ahorro de consultas: los indexadores por API buscan por id de TMDB; los web, por título en español y, solo si no aparece la obra, por título original o alias (máx. 2 variantes). Una temporada se busca una vez para el pack y todos sus episodios. El RSS no consulta nada si no hay peticiones pendientes.
+
+```bash
+# Uso actual
+curl -H "Authorization: Bearer $TOKEN" http://servidor:8080/api/v1/indexadores/1/presupuestos
+# Cambiar el límite (admin): 300 consultas y 10 descargas al día, 2 s entre peticiones
+curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '[{"ventana_segundos":86400,"max_consultas":300,"max_grabs":10,"intervalo_min_segundos":2}]' \
+  http://servidor:8080/api/v1/indexadores/1/presupuestos
 ```
-```toml
-[unionfansub]
-usuario = "..."
-password = "..."
-```
 
-Prueba real (15-12-2026, desde la NAS, una vez, con OK de Javi): 3 peticiones HTTP/2 con la huella EcoARR. Login por formulario OK (302 → 200), `div#statusbar` presente, 25 filas de 12 columnas leídas con los selectores de la plantilla; la fecha llega como edad relativa («4h57m») y el tamaño con coma decimal, ambos ya soportados. El fansub (`span`) falta solo en la categoría 10 (música). La descarga es `download.php?torrent=<id>&aviso=1`, sin passkey. El botón «Probar» (`indexadores.probar`) repite ese patrón: login + 1 búsqueda vacía.
+## Perfiles de huella
 
-## Numeración oficial (series con mapa de temporadas)
+Cómo se presenta Sparrow ante cada indexador (`perfil_huella`):
 
-La base de datos y las peticiones van en numeración TMDB; los trackers publican con la oficial. En series con `mapa_temporadas` (boticaria, One Piece, Detective Conan…), `indexadores/numeracion_obra.py`:
+| Perfil | Para | Qué envía | Presupuesto propuesto |
+|---|---|---|---|
+| `automatismo` | Trackers que admiten automatismos tipo Prowlarr | Lo mismo que Prowlarr: su User-Agent (ajuste `indexadores.prowlarr_user_agent`), `Accept-Encoding: gzip, br`, HTTP/2 si lo hay, mismas rutas y orden de parámetros | 300 consultas y 10 descargas al día, 2 s |
+| `identificado` | Sitios que aceptan herramientas que se identifican y van despacio | `User-Agent: Sparrow/<versión> (+bajo demanda)` (sustituible con las cabeceras del indexador), sin RSS, solo búsquedas de peticiones, caché | 30 consultas y 5 descargas al día, 30 s + hasta 5 s aleatorios |
+| `usuario` | Sitios que piden aspecto de navegador | `User-Agent` y `Accept-Language` que indiques (obligatorios), `Accept` de navegador, `Referer` de la propia web | 60 consultas y 5 descargas al día, 20 s + hasta 25 s aleatorios |
 
-- **Consulta**: los episodios pendientes se agrupan por temporada oficial y se busca esa (HD-Olimpo `seasonNumber=3` para TMDB S01E49-60 de la boticaria).
-- **Decisión**: el release se pasa a TMDB antes de evaluarlo. «S03E06» (oficial), «S01E54» (TMDB) y el absoluto «- 54» casan con el mismo episodio; un pack «S03» equivale a sus episodios TMDB. «2nd Season - 06» se lee como temporada 2, no como absoluto 6.
-- **Guardado**: `release.parseo` queda en TMDB, con la numeración original en `_oficial`.
-- **Importación**: el fichero se casa en TMDB y se nombra en oficial (`Season 03/S03E06`, como Sonarr).
-- RSS hace la misma traducción. Sin mapa solo se traducen los absolutos.
+El perfil `usuario` no ejecuta JavaScript, no iguala la huella TLS de un navegador ni resuelve captchas. Respeta siempre las normas de cada sitio.
 
-## Secretos y ajustes nuevos
+## Numeración oficial
 
-Secretos (`ecoarr.toml`): `[hdolimpo] token`, `[puntotorrent] usuario/password`, `[unionfansub] usuario/password`, `[transmission] password` (url/usuario opcionales: defecto en `ECOARR_TRANSMISSION_URL/USUARIO`), `[plex] token`, `[opensubtitles] usuario/password`.
+Las peticiones y la biblioteca usan la numeración de TMDB; los trackers publican con la oficial. En series con mapa de temporadas ([CATALOGO.md](CATALOGO.md#temporadas-oficiales)):
 
-Ajustes (`sistema.ajuste`, defectos en `ecoarr/ajustes_app.py`): `indexadores.prowlarr_user_agent`, `descargas.carpeta`, `descargas.categorias`, `descargas.mapeo_rutas`, `descargas.quitar_tras_seed`, `seed.regla`, `importacion.raices`, `importacion.formatos`, `plex` (por defecto `null`, sin aviso: Plex detecta los cambios solo; si se activa, `{"url", "secciones": {"pelicula", "serie"}, "rutas": {"local": "/volume1/plex", "remota": "/data"}}`, porque Plex ve `/data` y Eco ARR manda `/volume1/plex`), `subtitulos.proveedores`, `decision.duracion_defecto_min`.
+- **Consulta**: los episodios pendientes se agrupan por temporada oficial y se busca esa.
+- **Decisión**: el release se traduce a TMDB antes de evaluarlo; «S03E06» (oficial), «S01E54» (TMDB) y el absoluto «- 54» casan con el mismo episodio, y un pack de temporada oficial equivale a sus episodios TMDB.
+- **Importación**: el fichero se casa en TMDB y se nombra en la numeración oficial (`Season 03/…S03E06`).
 
 ## Decisión
 
-Rechaza CAM, TS, TC, WORKPRINT y BR-DISK; sin seeders; emparejamiento < 0,85 (mismo umbral que el catálogo); año ±1 en películas; otra temporada o episodio; calidad fuera del perfil; más de 100 MB/min en películas o 130 en series; sin audio castellano si el perfil lo exige (idioma desconocido se admite: los trackers españoles lo omiten). Puntúa resolución, fuente, castellano (+25), dual, proper/repack, seeders, freeleech y emparejamiento.
+Rechaza:
 
-## Pendiente antes de la primera consulta real
+- CAM, TS, TC, WORKPRINT y BR-DISK; releases sin seeders.
+- Emparejamiento con la obra < 0,85; año a más de ±1 en películas; otra temporada o episodio.
+- Calidad fuera del perfil; más de 100 MB/min en películas o 130 en series (o lo que diga el perfil).
+- Sin audio en castellano si el perfil lo exige (idioma desconocido se admite: muchos trackers lo omiten).
 
-1. **Captura de la fase 0**: el User-Agent sale de la API local de Prowlarr del NAS (3.1.0.5799, alpine 3.24.4) → `Prowlarr/3.1.0.5799 (alpine 3.24.4)`, ya por defecto en `indexadores.prowlarr_user_agent`; falta confirmarlo byte a byte con una captura y comparar petición a petición. Ajustes reales de Prowlarr: HD-Olimpo y PuntoTorrent con 300/10 al día, orden por fecha descendente (los valores por defecto de aquí), sin freeleech, sin proxy; HD-Olimpo con `seedRatio` 2 (ajuste `seed_ratio` del indexador). PuntoTorrent recomienda «Torrents per page: 100» en el perfil de la cuenta. Puntos a confirmar: codificación de `categories[]` en HD-Olimpo y de `category=40;48;` en PuntoTorrent (aquí van como `%5B%5D` y `%3B`), y si Prowlarr añade `S01E02` al `name` de HD-Olimpo cuando busca por id (aquí sí, como dice la definición).
-2. **Duración real** de películas y episodios para el límite de MB/min: hoy usa 120 y 45 min por defecto porque `catalogo.obra` no guarda la duración.
-3. **Formatos de nombre** de Sonarr/Radarr actuales para `importacion.formatos` (los de ahora son de respaldo, estilo Plex con `{tmdb-N}`).
-4. Las películas con varios vídeos (recopilaciones) y los ficheros multiepisodio quedan en `sembrando` con un evento `importacion_manual`; falta la pantalla de importación manual.
-5. **Anime con numeración distinta** (`obra.mapa_temporadas`, `ecoarr.catalogo.numeracion`): falta usar `episodios_tmdb_de_release` al casar releases con episodios; hoy se compara temporada/episodio tal cual, que solo vale cuando el tracker numera como TMDB.
+Puntúa: resolución, fuente, castellano (+25), dual, proper/repack, seeders, freeleech y calidad del emparejamiento. Todos los candidatos se guardan con su puntuación o el motivo del rechazo, para poder revisar por qué se eligió uno.
+
+## Probar un indexador
+
+El botón **Probar** (`POST /api/v1/indexadores/{id}/probar`) hace login y una búsqueda vacía, dentro del presupuesto, y deja el resultado en los eventos.

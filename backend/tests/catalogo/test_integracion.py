@@ -5,14 +5,14 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from ecoarr import db
-from ecoarr.catalogo import api as api_catalogo
-from ecoarr.catalogo import dependencias
-from ecoarr.catalogo.tmdb import URL_BASE, ClienteTMDB
-from ecoarr.catalogo.trabajos import actualizar_obra
-from ecoarr.jobs.cola import Contexto
-from ecoarr.models import biblioteca as b
-from ecoarr.models import catalogo as m
+from sparrow import db
+from sparrow.catalogo import api as api_catalogo
+from sparrow.catalogo import dependencias
+from sparrow.catalogo.tmdb import URL_BASE, ClienteTMDB
+from sparrow.catalogo.trabajos import actualizar_obra
+from sparrow.jobs.cola import Contexto
+from sparrow.models import biblioteca as b
+from sparrow.models import catalogo as m
 
 from .conftest import FalsoTMDB
 

@@ -1,34 +1,35 @@
 #!/command/with-contenv bash
 # Prepara /data y, si Postgres es interno y no existe, inicializa el clúster.
 set -euo pipefail
-# Usuario de la app (uid 1000 por defecto). En el NAS: PUID=1026 PGID=100 (ACL de DSM sobre
-# /volume1/plex) y PGIDS_EXTRA con grupos adicionales separados por comas (p. ej. el de
-# sc-transmission, 177169: sus ficheros son 664 y protected_hardlinks exige escritura para enlazar).
-if [ -n "${PGID:-}" ] && [ "$(id -g ecoarr)" != "$PGID" ]; then
-  if getent group "$PGID" >/dev/null; then usermod -g "$PGID" ecoarr; else groupmod -o -g "$PGID" ecoarr && usermod -g ecoarr ecoarr; fi
+source /etc/s6-overlay/scripts/entorno
+# Usuario de la app (uid 1000 por defecto). PUID/PGID: uid y grupo principal con acceso a las
+# carpetas de descargas y biblioteca. PGIDS_EXTRA: grupos adicionales separados por comas (p. ej.
+# el del cliente de descargas, si sus ficheros son 664: protected_hardlinks exige escritura para enlazar).
+if [ -n "${PGID:-}" ] && [ "$(id -g sparrow)" != "$PGID" ]; then
+  if getent group "$PGID" >/dev/null; then usermod -g "$PGID" sparrow; else groupmod -o -g "$PGID" sparrow && usermod -g sparrow sparrow; fi
 fi
-if [ -n "${PUID:-}" ] && [ "$(id -u ecoarr)" != "$PUID" ]; then
-  usermod -o -u "$PUID" ecoarr
+if [ -n "${PUID:-}" ] && [ "$(id -u sparrow)" != "$PUID" ]; then
+  usermod -o -u "$PUID" sparrow
 fi
 PGIDS_EXTRA="${PGIDS_EXTRA:-}"
 for g in ${PGIDS_EXTRA//,/ }; do
   nombre="$(getent group "$g" | cut -d: -f1 || true)"
-  if [ -z "$nombre" ]; then nombre="ecoarr_g$g"; groupadd -o -g "$g" "$nombre"; fi
-  usermod -aG "$nombre" ecoarr
+  if [ -z "$nombre" ]; then nombre="sparrow_g$g"; groupadd -o -g "$g" "$nombre"; fi
+  usermod -aG "$nombre" sparrow
 done
-echo "[init-datos] ecoarr: $(id ecoarr)"
-GRUPO="$(id -gn ecoarr)"
-DATOS="${ECOARR_DATOS:-/data}"
+echo "[init-datos] sparrow: $(id sparrow)"
+GRUPO="$(id -gn sparrow)"
+DATOS="${SPARROW_DATOS:-/data}"
 PGDATA="$DATOS/postgres"
 mkdir -p "$DATOS" /run/postgresql
 chown postgres:postgres /run/postgresql
 chmod 2775 /run/postgresql
-# Cookies de sesión de los indexadores (las escribe el worker como ecoarr)
+# Cookies de sesión de los indexadores (las escribe el worker como sparrow)
 mkdir -p "$DATOS/sesiones" "$DATOS/importacion"
-chown -R ecoarr:"$GRUPO" "$DATOS/sesiones" "$DATOS/importacion"
+chown -R sparrow:"$GRUPO" "$DATOS/sesiones" "$DATOS/importacion"
 chmod 700 "$DATOS/sesiones" "$DATOS/importacion"
-if [ "${ECOARR_PG_INTERNO:-1}" != "1" ]; then
-  echo "[init-datos] Postgres externo (ECOARR_PG_INTERNO=0), no se inicializa"
+if [ "${SPARROW_PG_INTERNO:-1}" != "1" ]; then
+  echo "[init-datos] Postgres externo (SPARROW_PG_INTERNO=0), no se inicializa"
   exit 0
 fi
 mkdir -p "$PGDATA"
@@ -39,7 +40,7 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
   s6-setuidgid postgres initdb -D "$PGDATA" -U postgres --encoding=UTF8 --locale=C.UTF-8 \
     --auth-local=peer --auth-host=reject >/dev/null
   cat >> "$PGDATA/postgresql.conf" <<CONF
-# Eco ARR: solo socket unix dentro del contenedor, memoria contenida (NAS con poca RAM)
+# Sparrow: solo socket unix dentro del contenedor, memoria contenida
 listen_addresses = ''
 unix_socket_directories = '/run/postgresql'
 shared_buffers = 64MB

@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import update
 
-from ecoarr.models import Token
+from sparrow.models import Token
 from tests.conftest import CSRF
 
 
@@ -14,7 +14,7 @@ async def test_setup_y_login(cliente):
     r = await cliente.post("/api/v1/auth/setup", json={"usuario": "javi", "password": "secreto123"})
     assert r.status_code == 201
     assert r.json()["ambito"] == "admin"
-    assert "ecoarr_sesion" in r.cookies
+    assert "sparrow_sesion" in r.cookies
     # segundo setup prohibido
     r = await cliente.post("/api/v1/auth/setup", json={"usuario": "otro", "password": "secreto123"})
     assert r.status_code == 409
@@ -67,7 +67,7 @@ async def test_tokens_ambito(admin, cliente):
     r = await admin.post("/api/v1/tokens", json={"nombre": "ha", "ambito": "lectura"})
     assert r.status_code == 201
     tok = r.json()["token"]
-    assert tok.startswith("eco_")
+    assert tok.startswith("spw_")
     assert "secreto_hash" not in r.json()
     h = {"Authorization": f"Bearer {tok}"}
     sin = admin.cookies
@@ -159,7 +159,7 @@ async def test_usuario_desactivado_pierde_sesion(admin, usuario):
 async def test_limite_por_usuario_aunque_cambie_la_ip(cliente, admin, sesion):
     from datetime import UTC, datetime
 
-    from ecoarr.models import IntentoLogin
+    from sparrow.models import IntentoLogin
 
     # 20 fallos desde IPs distintas: el tope por usuario bloquea aunque la IP actual esté limpia.
     sesion.add_all(
@@ -169,3 +169,33 @@ async def test_limite_por_usuario_aunque_cambie_la_ip(cliente, admin, sesion):
     cliente.cookies.clear()
     r = await cliente.post("/api/v1/auth/login", json={"usuario": "javi", "password": "secreto123"})
     assert r.status_code == 429
+
+
+async def test_compatibilidad_nombre_anterior(admin, sesion):
+    """Tokens eco_, cookie ecoarr_sesion y cabecera X-Requested-With: ecoarr siguen valiendo."""
+    from sparrow.auth import seguridad as seg
+
+    tok = (await admin.post("/api/v1/tokens", json={"nombre": "viejo", "ambito": "lectura"})).json()["token"]
+    viejo = "eco_" + tok.split("_", 1)[1]
+    assert seg.partir_token_api(viejo) is not None
+    from sparrow.main import app
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        assert (await c.get("/api/v1/obras", headers={"Authorization": f"Bearer {viejo}"})).status_code == 200
+        c.cookies.set("ecoarr_sesion", admin.cookies.get("sparrow_sesion"))
+        assert (await c.get("/api/v1/auth/yo")).status_code == 200
+        r = await c.post("/api/v1/tokens", json={"nombre": "x", "ambito": "lectura"}, headers={"X-Requested-With": "ecoarr"})
+        assert r.status_code == 201
+
+
+def test_variables_ecoarr_siguen_valiendo(monkeypatch):
+    from sparrow import config
+
+    monkeypatch.setenv("ECOARR_AUTOAPROBAR", "true")
+    monkeypatch.delenv("SPARROW_AUTOAPROBAR", raising=False)
+    config.compatibilidad_entorno()
+    assert config.Ajustes().autoaprobar is True
+    monkeypatch.setenv("SPARROW_AUTOAPROBAR", "false")
+    config.compatibilidad_entorno()
+    assert config.Ajustes().autoaprobar is False  # la nueva manda

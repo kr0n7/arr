@@ -1,15 +1,23 @@
 #!/command/with-contenv bash
 # Espera a Postgres, crea rol y base si faltan y aplica las migraciones.
 set -euo pipefail
-if [ "${ECOARR_PG_INTERNO:-1}" = "1" ]; then
+source /etc/s6-overlay/scripts/entorno
+if [ "${SPARROW_PG_INTERNO:-1}" = "1" ]; then
   for i in $(seq 1 120); do
     pg_isready -q -h /run/postgresql && break
     sleep 1
   done
   pg_isready -h /run/postgresql
   psql_pg() { s6-setuidgid postgres psql -h /run/postgresql -U postgres -tAc "$1"; }
-  [ "$(psql_pg "SELECT 1 FROM pg_roles WHERE rolname='ecoarr'")" = "1" ] || psql_pg "CREATE ROLE ecoarr LOGIN"
-  [ "$(psql_pg "SELECT 1 FROM pg_database WHERE datname='ecoarr'")" = "1" ] || psql_pg "CREATE DATABASE ecoarr OWNER ecoarr"
+  existe_rol() { [ "$(psql_pg "SELECT 1 FROM pg_roles WHERE rolname='$1'")" = "1" ]; }
+  existe_bd() { [ "$(psql_pg "SELECT 1 FROM pg_database WHERE datname='$1'")" = "1" ]; }
+  # Instalaciones con el nombre anterior: rol y base «ecoarr» pasan a «sparrow» (mismos datos).
+  if [[ "${SPARROW_BD_URL:-}" == *"sparrow@/sparrow"* ]]; then
+    if existe_rol ecoarr && ! existe_rol sparrow; then psql_pg "ALTER ROLE ecoarr RENAME TO sparrow"; fi
+    if existe_bd ecoarr && ! existe_bd sparrow; then psql_pg "ALTER DATABASE ecoarr RENAME TO sparrow"; fi
+  fi
+  existe_rol sparrow || psql_pg "CREATE ROLE sparrow LOGIN"
+  existe_bd sparrow || psql_pg "CREATE DATABASE sparrow OWNER sparrow"
 fi
 cd /app/backend
-s6-setuidgid ecoarr alembic upgrade head
+s6-setuidgid sparrow alembic upgrade head

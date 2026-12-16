@@ -2,10 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 
-from ecoarr import db
-from ecoarr.indexadores.gobernador import PresupuestoAgotado
-from ecoarr.jobs import ErrorDefinitivo, cola, encolar, registro, trabajo
-from ecoarr.models import Trabajo
+from sparrow import db
+from sparrow.indexadores.gobernador import PresupuestoAgotado
+from sparrow.jobs import ErrorDefinitivo, cola, encolar, registro, trabajo
+from sparrow.models import Trabajo
 
 LLAMADAS: list = []
 
@@ -111,7 +111,7 @@ async def test_periodicos_y_huerfanos(sesion):
 
 
 async def test_worker_pasada(sesion):
-    from ecoarr.jobs.worker import Worker
+    from sparrow.jobs.worker import Worker
 
     LLAMADAS.clear()
     await encolar(sesion, "test.ok", {"x": "w"})

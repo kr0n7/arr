@@ -1,8 +1,8 @@
 import pytest
 
-from ecoarr.catalogo.modelos import OrigenAlias, TipoObra
-from ecoarr.catalogo.servicio import analizar_consulta, variantes_consulta
-from ecoarr.catalogo.tmdb import ErrorTMDB, NoEncontrado
+from sparrow.catalogo.modelos import OrigenAlias, TipoObra
+from sparrow.catalogo.servicio import analizar_consulta, variantes_consulta
+from sparrow.catalogo.tmdb import ErrorTMDB, NoEncontrado
 
 asyncio = pytest.mark.asyncio
 

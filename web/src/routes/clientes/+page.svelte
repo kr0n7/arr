@@ -198,10 +198,10 @@
 	h2 { font-size: 16px; margin: 0; }
 	h3 { font-size: 14px; margin: 6px 0 0; }
 	.cab { margin-bottom: 4px; }
-	.tarjeta { background: var(--superficie); border: 1px solid var(--borde); border-radius: 14px; padding: 14px; display: grid; gap: 10px; margin-bottom: 12px; }
+	.tarjeta { background: var(--superficie); border: 1px solid var(--borde); border-radius: 14px; padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 12px; overflow-wrap: anywhere; }
 	.inactivo { opacity: .65; }
 	.fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-	.min { min-width: 0; }
+	.min { min-width: 0; flex: 1; }
 	.corta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.pequeno { font-size: 12.5px; margin: 0; }
 	.chip { font-size: 11px; padding: 1px 8px; border-radius: 99px; background: var(--superficie-2); color: var(--acento); margin-left: 6px; }

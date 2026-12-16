@@ -13,11 +13,11 @@
 	const activo = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
 </script>
 
-<svelte:head><title>Eco ARR</title></svelte:head>
+<svelte:head><title>Sparrow</title></svelte:head>
 
 {#if data.yo}
 	<header class="cabecera">
-		<a class="marca" href="/"><span class="logo"></span>Eco ARR{#if esMock}<span class="demo">demo</span>{/if}</a>
+		<a class="marca" href="/"><span class="logo"></span>Sparrow{#if esMock}<span class="demo">demo</span>{/if}</a>
 		<nav class="nav-sup">
 			{#each enlaces as e}
 				<a href={e.href} class:activo={activo(e.href)}>{e.texto}</a>

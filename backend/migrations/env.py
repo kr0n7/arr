@@ -3,9 +3,9 @@ import asyncio
 from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
-import ecoarr.models  # noqa: F401  registra las tablas
-from ecoarr.config import ajustes
-from ecoarr.db import Base
+import sparrow.models  # noqa: F401  registra las tablas
+from sparrow.config import ajustes
+from sparrow.db import Base
 
 config = context.config
 target_metadata = Base.metadata

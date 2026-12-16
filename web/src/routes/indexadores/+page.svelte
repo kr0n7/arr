@@ -7,7 +7,7 @@
 	const PERFILES: { v: PerfilHuella; t: string }[] = [
 		{ v: 'automatismo', t: 'Automatismo (igual que Prowlarr)' },
 		{ v: 'usuario', t: 'Usuario (navegador, ritmo conservador)' },
-		{ v: 'ecoarr', t: 'EcoARR identificado (bajo impacto)' }
+		{ v: 'identificado', t: 'Identificado como Sparrow (bajo impacto)' }
 	];
 
 	let fallo = $state('');
@@ -98,7 +98,7 @@
 	const horas = (s: number) => Math.round((s / 3600) * 100) / 100;
 </script>
 
-<svelte:head><title>Indexadores · Eco ARR</title></svelte:head>
+<svelte:head><title>Indexadores · Sparrow</title></svelte:head>
 
 <div class="contenedor">
 	<div class="fila cab">
@@ -119,7 +119,7 @@
 			</label>
 			<label>Nombre <input class="campo" required maxlength="100" bind:value={nombre} /></label>
 			<label>URL <input class="campo" required type="url" bind:value={url} placeholder="https://…" /></label>
-			<label>Sección de secretos <input class="campo" bind:value={secreto} placeholder="p. ej. hdolimpo" /></label>
+			<label>Sección de secretos <input class="campo" bind:value={secreto} placeholder="p. ej. mi_indexador" /></label>
 			{#if tipoSel}
 				<p class="tenue pequeno">
 					Credenciales en el fichero de secretos, sección <code>[{secreto || tipoSel.secreto_ref || '…'}]</code>: {tipoSel.claves.join(', ')}.

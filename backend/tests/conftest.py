@@ -1,8 +1,8 @@
 import os
 
-os.environ.setdefault("ECOARR_BD_URL", "postgresql+asyncpg://ecoarr:ecoarr@localhost:5432/ecoarr_test")
-os.environ["ECOARR_SECRETOS"] = os.path.join(os.path.dirname(__file__), "secretos_test.toml")
-os.environ["ECOARR_WEB_DIR"] = "/nonexistent"
+os.environ.setdefault("SPARROW_BD_URL", os.environ.get("ECOARR_BD_URL", "postgresql+asyncpg://ecoarr:ecoarr@localhost:5432/ecoarr_test"))
+os.environ["SPARROW_SECRETOS"] = os.path.join(os.path.dirname(__file__), "secretos_test.toml")
+os.environ["SPARROW_WEB_DIR"] = "/nonexistent"
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
@@ -10,11 +10,11 @@ from alembic.config import Config  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from ecoarr import db  # noqa: E402
-from ecoarr.models import ESQUEMAS  # noqa: E402
+from sparrow import db  # noqa: E402
+from sparrow.models import ESQUEMAS  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(__file__))
-CSRF = {"X-Requested-With": "ecoarr"}
+CSRF = {"X-Requested-With": "sparrow"}
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -24,7 +24,7 @@ async def esquema():
             await c.execute(text(f"DROP SCHEMA IF EXISTS {e} CASCADE"))
         await c.execute(text("DROP TABLE IF EXISTS alembic_version"))
     cfg = Config(os.path.join(RAIZ, "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", os.environ["ECOARR_BD_URL"])
+    cfg.set_main_option("sqlalchemy.url", os.environ["SPARROW_BD_URL"])
     await db.cerrar()
     import asyncio
     await asyncio.to_thread(command.upgrade, cfg, "head")
@@ -56,14 +56,14 @@ async def sesion():
 
 @pytest.fixture
 async def cliente():
-    from ecoarr.main import app
+    from sparrow.main import app
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
 
 
 async def _cliente_logueado(usuario: str, password: str):
-    from ecoarr.main import app
+    from sparrow.main import app
 
     c = AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=CSRF)
     r = await c.post("/api/v1/auth/login", json={"usuario": usuario, "password": password})

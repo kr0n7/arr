@@ -4,13 +4,13 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-// GUI 100 % estática (SPA). El backend FastAPI la sirve en / desde ECOARR_WEB_DIR.
+// GUI 100 % estática (SPA). El backend FastAPI la sirve en / desde SPARROW_WEB_DIR.
 // En desarrollo, /api se reenvía al backend (VITE_BACKEND) salvo en modo mock.
 
 /** Garantiza que la API simulada (y su usuario demo) nunca entra en el build real. */
 function sinMock(mode: string, env: Record<string, string>): Plugin {
 	return {
-		name: 'ecoarr-sin-mock',
+		name: 'sparrow-sin-mock',
 		apply: 'build',
 		config() {
 			if (mode !== 'mock' && env.VITE_API_MOCK === '1') throw new Error('VITE_API_MOCK=1 solo se permite con --mode mock');
@@ -22,7 +22,7 @@ function sinMock(mode: string, env: Record<string, string>): Plugin {
 				for (const f of readdirSync(d)) {
 					const ruta = join(d, f);
 					if (statSync(ruta).isDirectory()) revisar(ruta);
-					else if (/\.(js|html)$/.test(f) && readFileSync(ruta, 'utf8').includes('__ECOARR_API_MOCK__'))
+					else if (/\.(js|html)$/.test(f) && readFileSync(ruta, 'utf8').includes('__SPARROW_API_MOCK__'))
 						throw new Error(`La API simulada se ha colado en el build real: ${ruta}`);
 				}
 			};

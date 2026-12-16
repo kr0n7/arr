@@ -6,14 +6,14 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 
-from ecoarr import db, secretos
+from sparrow import db, secretos
 
 from .conftest import RAIZ
 
 
 def _cfg() -> Config:
     cfg = Config(os.path.join(RAIZ, "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", os.environ["ECOARR_BD_URL"])
+    cfg.set_main_option("sqlalchemy.url", os.environ["SPARROW_BD_URL"])
     return cfg
 
 
