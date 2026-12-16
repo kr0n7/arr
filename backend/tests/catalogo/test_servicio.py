@@ -107,7 +107,9 @@ async def test_resolver_tvdb(catalogo):
 @asyncio
 async def test_episodios_por_grupo(catalogo):
     eps = await catalogo.episodios_por_grupo("grp1")
-    assert [(e.temporada, e.numero, e.absoluto) for e in eps] == [(1, 1, 1), (1, 2, 2), (2, 1, 3)]
+    # Caso «Los diarios de la boticaria»: TMDB S01E01-03, grupo «Seasons» separa S1/S2.
+    assert [(e.temporada, e.numero, e.absoluto, e.tmdb_temporada, e.tmdb_numero) for e in eps] == [
+        (0, 1, None, 0, 1), (1, 1, 1, 1, 1), (1, 2, 2, 1, 2), (2, 1, 3, 1, 3)]
 
 
 @asyncio
