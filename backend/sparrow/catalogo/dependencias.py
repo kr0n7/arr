@@ -10,6 +10,7 @@ from .anilist import ClienteAniList
 from .servicio import AliasEnMemoria, Catalogo
 from .tmdb import ClienteTMDB
 from .tvdb import ClienteTVDB
+from .tvmaze import ClienteTVmaze
 
 
 @lru_cache(maxsize=1)
@@ -29,6 +30,12 @@ def cliente_tvdb() -> ClienteTVDB | None:
 def cliente_anilist() -> ClienteAniList:
     """AniList no pide clave: un cliente único, como el de TMDB."""
     return ClienteAniList()
+
+
+@lru_cache(maxsize=1)
+def cliente_tvmaze() -> ClienteTVmaze:
+    """TVmaze tampoco pide clave: datos de emisión de series."""
+    return ClienteTVmaze()
 
 
 def catalogo_global() -> Catalogo:

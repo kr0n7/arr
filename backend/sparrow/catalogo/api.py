@@ -18,7 +18,7 @@ from sparrow.db import get_sesion
 from sparrow.errores import ErrorApi, no_encontrado
 from sparrow.models import catalogo as m
 
-from .dependencias import cliente_tmdb
+from .dependencias import cliente_tmdb, cliente_tvmaze
 from .estado import estados
 from .modelos import Alias, GrupoEpisodios, IdsExternos, Pagina, ResultadoBusqueda, Temporada, TipoObra
 from .numeracion import MapaTemporadas
@@ -44,8 +44,17 @@ NOVEDADES = [
 ]
 
 
+class ProximoEpisodio(BaseModel):
+    """Próximo episodio por emitir, según la parrilla de TVmaze."""
+    fecha: date | None = None
+    temporada: int | None = None
+    numero: int | None = None
+    titulo: str | None = None
+
+
 class Ficha(ResultadoBusqueda):
     resumen: str | None = None
+    proximo_episodio: ProximoEpisodio | None = None
     generos: list[str] = Field(default_factory=list)
     duracion_min: int | None = None
     fecha_estreno: date | None = None
@@ -288,6 +297,14 @@ async def ficha(
         en_emision=obra.estado in ("Returning Series", "In Production"),
     )
     if tipo == TipoObra.SERIE:
+        # Emisión según TVmaze (sin clave): es un extra de la ficha; si
+        # TVmaze no conoce la serie o falla, la ficha sale sin él.
+        try:
+            prox = await cliente_tvmaze().proximo_episodio(tvdb=obra.ids.tvdb, imdb=obra.ids.imdb)
+            if prox:
+                f.proximo_episodio = ProximoEpisodio(**prox)
+        except Exception as e:  # noqa: BLE001
+            log.warning("TVmaze %s: %s", tmdb_id, e)
         eps = await vista_serie(s, cat, obra, await _fila(s, tipo, tmdb_id))
         if eps is not None:
             hay_mapa = any(e.temporada != e.tmdb_temporada or e.numero != e.tmdb_numero for e in eps)
