@@ -39,6 +39,7 @@ class Alias(BaseModel):
 class IdsExternos(BaseModel):
     imdb: str | None = None
     tvdb: int | None = None
+    anilist: int | None = None  # solo anime: lo pone la resolución con AniList
 
 
 class Episodio(BaseModel):
