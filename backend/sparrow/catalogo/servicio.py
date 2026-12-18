@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Iterable, Protocol
 
 from .modelos import (
@@ -280,14 +280,48 @@ def numero_de_grupo(nombre: str, orden: int) -> int:
 
 # --- Servicio ----------------------------------------------------------------
 
+def _params_series_en_emision() -> dict:
+    """Series con episodio en los últimos 7 días y visibles en España."""
+    hoy = date.today()
+    return {
+        "watch_region": "ES",
+        "with_watch_monetization_types": "flatrate|free|rent|buy|ads",
+        "sort_by": "popularity.desc",
+        "air_date.gte": (hoy - timedelta(days=7)).isoformat(),
+        "air_date.lte": hoy.isoformat(),
+        "timezone": "Europe/Madrid",
+    }
+
+
+def _params_series_hoy() -> dict:
+    hoy = date.today().isoformat()
+    return {
+        "watch_region": "ES",
+        "with_watch_monetization_types": "flatrate|free|rent|buy|ads",
+        "sort_by": "popularity.desc",
+        "air_date.gte": hoy,
+        "air_date.lte": hoy,
+        "timezone": "Europe/Madrid",
+    }
+
+
 LISTADOS = {
-    # clave: (ruta TMDB, tipo, params extra)
+    # clave: (ruta TMDB, tipo, params extra | callable que los calcula)
+    # Las secciones de series van por /discover/tv con watch_region=ES:
+    # /tv/popular y /tv/on_the_air son listas globales (de ahí salían las
+    # series turcas en portada); discover con región da lo que se emite y
+    # se puede ver en España, como las de películas con region=ES.
     "cines": ("/movie/now_playing", TipoObra.PELICULA, {"region": "ES"}),
     "proximamente": ("/movie/upcoming", TipoObra.PELICULA, {"region": "ES"}),
     "peliculas_populares": ("/movie/popular", TipoObra.PELICULA, {"region": "ES"}),
-    "series_en_emision": ("/tv/on_the_air", TipoObra.SERIE, {"timezone": "Europe/Madrid"}),
-    "series_hoy": ("/tv/airing_today", TipoObra.SERIE, {"timezone": "Europe/Madrid"}),
-    "series_populares": ("/tv/popular", TipoObra.SERIE, {}),
+    "series_en_emision": ("/discover/tv", TipoObra.SERIE, _params_series_en_emision),
+    "series_hoy": ("/discover/tv", TipoObra.SERIE, _params_series_hoy),
+    "series_populares": ("/discover/tv", TipoObra.SERIE, {
+        "watch_region": "ES",
+        "with_watch_monetization_types": "flatrate|free|rent|buy|ads",
+        "sort_by": "popularity.desc",
+        "vote_count.gte": 20,
+    }),
 }
 
 
@@ -340,6 +374,8 @@ class Catalogo:
 
     async def listado(self, clave: str, pagina: int = 1) -> Pagina:
         ruta, tipo, extra = LISTADOS[clave]
+        if callable(extra):
+            extra = extra()
         datos = await self.tmdb.listado(ruta, pagina, **extra)
         res = [resumen_desde_tmdb(i, tipo) for i in datos.get("results", [])]
         return Pagina(items=await self._marcar_biblioteca(res), pagina=pagina,

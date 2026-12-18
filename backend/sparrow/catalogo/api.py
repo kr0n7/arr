@@ -103,14 +103,36 @@ async def novedades(
     s: AsyncSession = Depends(get_sesion),
     cat: Catalogo = Depends(get_catalogo),
 ):
-    paginas = await asyncio.gather(
-        *(cat.tendencias() if clave == "tendencias" else cat.listado(clave) for clave, _ in NOVEDADES),
-        return_exceptions=True)
+    async def items_de(clave: str) -> list[ResultadoBusqueda] | None:
+        """Dos páginas de la sección; None si TMDB falla en las dos."""
+        if clave == "tendencias":
+            paginas = await asyncio.gather(cat.tendencias(pagina=1), cat.tendencias(pagina=2),
+                                           return_exceptions=True)
+        else:
+            paginas = await asyncio.gather(cat.listado(clave, 1), cat.listado(clave, 2),
+                                           return_exceptions=True)
+        buenas = [p for p in paginas if not isinstance(p, Exception)]
+        if not buenas:
+            return None  # una sección caída no tumba la portada
+        return [i for p in buenas for i in p.items]
+
+    brutos = await asyncio.gather(*(items_de(clave) for clave, _ in NOVEDADES))
+    # Deduplicado entre secciones: una obra no ocupa hueco en dos carruseles.
+    vistos: set[tuple[TipoObra, int]] = set()
     secciones = []
-    for (clave, titulo), pagina in zip(NOVEDADES, paginas):
-        if isinstance(pagina, Exception):
-            continue  # una sección caída no tumba la portada
-        secciones.append(Seccion(id=clave, titulo=titulo, items=await _con_estado(s, pagina.items)))
+    for (clave, titulo), items in zip(NOVEDADES, brutos):
+        if items is None:
+            continue
+        unicos: list[ResultadoBusqueda] = []
+        for i in items:
+            k = (i.tipo, i.tmdb_id)
+            if k in vistos:
+                continue
+            vistos.add(k)
+            unicos.append(i)
+            if len(unicos) >= 20:
+                break
+        secciones.append(Seccion(id=clave, titulo=titulo, items=await _con_estado(s, unicos)))
     return secciones
 
 
