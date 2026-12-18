@@ -338,6 +338,10 @@ class Importador:
             try:
                 async with self.s.begin_nested():
                     fila, nueva = await self._obra("serie", tmdb, sr.vigilada, refrescar=self.op.refrescar_tmdb)
+                    # Sonarr ya lo sabía: SeriesType=2 es anime. Su criterio
+                    # manda sobre la regla de géneros de TMDB al migrar.
+                    if sr.tipo_serie == 2 and not fila.anime:
+                        fila.anime = True
                     self._raiz(fila, sr.ruta)
                     epmap = await self._casar_serie(fila, sr, nueva)
             except (ErrorTMDB, httpx.HTTPError) as e:

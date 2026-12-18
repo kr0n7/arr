@@ -229,7 +229,10 @@ def obra_desde_tmdb(datos: dict, tipo: TipoObra) -> Obra:
         fecha=_fecha(datos.get("release_date" if pelicula else "first_air_date")),
         sinopsis=_sinopsis(datos, pelicula), poster=base.poster, fondo=base.fondo,
         popularidad=base.popularidad, nota=base.nota,
-        generos=[g["name"] for g in datos.get("genres", [])], estado=datos.get("status"), anime=base.anime,
+        # La ficha completa trae los géneros detallados en `genres` (la breve
+        # usa `genre_ids`): la marca de anime se recalcula aquí desde el
+        # detalle, no se hereda del resumen, para que un refresco la corrija.
+        generos=[g["name"] for g in datos.get("genres", [])], estado=datos.get("status"), anime=es_anime(datos),
         duracion_min=duracion,
         ids=IdsExternos(imdb=ext.get("imdb_id") or datos.get("imdb_id"), tvdb=ext.get("tvdb_id")),
         alias=construir_alias(base.titulo, base.titulo_original, datos.get("original_language"),
