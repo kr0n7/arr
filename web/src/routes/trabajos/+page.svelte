@@ -81,8 +81,9 @@
 	.filtros button.activo { background: var(--texto); color: var(--fondo); border-color: var(--texto); font-weight: 600; }
 	.lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 	.item { display: grid; gap: 6px; padding: 10px; background: var(--superficie); border-radius: 12px; }
-	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-	.tipo { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-width: 0; }
+	.tipo { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila :global(.chip) { flex: none; }
 	.error { color: var(--error); word-break: break-word; }
 	.vacio { text-align: center; margin-top: 30px; }
 	@media (min-width: 900px) { .lista { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

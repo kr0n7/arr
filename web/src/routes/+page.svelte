@@ -95,8 +95,9 @@
 	.lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 	.activa { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: var(--radio); background: var(--superficie); }
 	.info { flex: 1; min-width: 0; display: grid; gap: 8px; }
-	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-	.fila strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-width: 0; }
+	.fila strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila :global(.chip) { flex: none; }
 	@media (min-width: 900px) {
 		.rejilla-dest { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 		.dest.principal { grid-column: span 2; grid-row: span 2; aspect-ratio: auto; }

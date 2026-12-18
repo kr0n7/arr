@@ -105,8 +105,9 @@
 	.lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 	.item { display: flex; gap: 12px; padding: 10px; background: var(--superficie); border-radius: 12px; }
 	.info { flex: 1; min-width: 0; display: grid; gap: 6px; align-content: start; }
-	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-	.fila strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-width: 0; }
+	.fila strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila :global(.chip) { flex: none; }
 	.fila-bib { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 	.vacio { text-align: center; margin-top: 30px; }
 	.vacio a { color: var(--acento); }
