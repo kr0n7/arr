@@ -108,12 +108,12 @@
 	.filtros { display: flex; gap: 8px; margin: 14px 0; }
 	.filtros button { border: 1px solid var(--borde); background: transparent; padding: 6px 14px; border-radius: 999px; color: var(--tenue); cursor: pointer; }
 	.filtros button.activo { background: var(--texto); color: var(--fondo); border-color: var(--texto); font-weight: 600; }
-	.rejilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 12px; }
+	.rejilla { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 10px; }
 	.vacio { margin-top: 32px; text-align: center; }
 	.error { color: var(--error); }
 	.atenuada { opacity: .6; transition: opacity .15s; }
 	.girando { position: absolute; right: 14px; top: 13px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--borde); border-top-color: var(--acento); animation: giro .8s linear infinite; }
 	@keyframes giro { to { transform: rotate(360deg); } }
-	@media (min-width: 600px) { .rejilla { grid-template-columns: repeat(4, 1fr); } }
-	@media (min-width: 900px) { .rejilla { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 24px 16px; } }
+	@media (min-width: 600px) { .rejilla { grid-template-columns: repeat(5, 1fr); } }
+	@media (min-width: 900px) { .rejilla { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 20px 12px; } }
 </style>

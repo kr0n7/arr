@@ -1,29 +1,54 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import Carrusel from '#lib/components/Carrusel.svelte';
-	import Fondo from '#lib/components/Fondo.svelte';
 	import EstadoBiblioteca from '#lib/components/EstadoBiblioteca.svelte';
 	import EstadoPeticion from '#lib/components/EstadoPeticion.svelte';
 	import Poster from '#lib/components/Poster.svelte';
 	import { imagen } from '#lib/formato.ts';
 	let { data } = $props();
-	const destacado = $derived(data.secciones[0]?.items.find((t) => t.estado === 'no_disponible') ?? data.secciones[0]?.items[0]);
+
+	let q = $state('');
+	function buscar(e: SubmitEvent) {
+		e.preventDefault();
+		const texto = q.trim();
+		if (texto) goto(`/buscar?q=${encodeURIComponent(texto)}`);
+	}
+
+	// Destacados: la primera sección (tendencias) con varios títulos, no uno
+	// solo. El principal sigue siendo el que aún no está en la biblioteca.
+	const destacados = $derived.by(() => {
+		const items = data.secciones[0]?.items ?? [];
+		const principal = items.find((t) => t.estado === 'no_disponible') ?? items[0];
+		if (!principal) return [];
+		return [principal, ...items.filter((t) => t !== principal)].slice(0, 6);
+	});
 </script>
 
 <svelte:head><title>Inicio · Sparrow</title></svelte:head>
 
-{#if destacado}
-	<a class="hero" href="/titulo/{destacado.tipo}/{destacado.tmdb_id}">
-		<Fondo src={imagen(destacado.fondo, 'w1280')} id={destacado.tmdb_id} />
-		<div class="contenedor hero-contenido">
-			<div class="hero-poster"><Poster src={imagen(destacado.poster, 'w780')} titulo={destacado.titulo} id={destacado.tmdb_id} /></div>
-			<div>
-				<span class="etiqueta">Destacado</span>
-				<h1>{destacado.titulo}</h1>
-				<p class="tenue">{destacado.anio} · {destacado.tipo === 'pelicula' ? 'Película' : 'Serie'}{destacado.nota ? ` · ★ ${destacado.nota.toFixed(1)}` : ''}</p>
-				<EstadoBiblioteca estado={destacado.estado} esSerie={destacado.tipo === 'serie'} enEmision={!!destacado.en_emision} faltan={destacado.faltan_emitidos ?? 0} />
-			</div>
+<form class="contenedor buscador" role="search" onsubmit={buscar}>
+	<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.8-4.8" /></svg>
+	<input class="campo" type="search" placeholder="Buscar película o serie…" bind:value={q} enterkeyhint="search" autocomplete="off" aria-label="Buscar película o serie" />
+</form>
+
+{#if destacados.length}
+	<section class="contenedor destacados">
+		<h2>Destacados</h2>
+		<div class="rejilla-dest">
+			{#each destacados as t, i (t.tipo + t.tmdb_id)}
+				<a class="dest" class:principal={i === 0} href="/titulo/{t.tipo}/{t.tmdb_id}">
+					{#if t.fondo || t.poster}<img src={imagen(t.fondo ?? t.poster, 'w780')} alt="" loading="lazy" />{/if}
+					<div class="sombra"></div>
+					<div class="dest-info">
+						{#if i === 0}<span class="etiqueta">Destacado</span>{/if}
+						<div class="dest-titulo">{t.titulo}</div>
+						<div class="dest-meta">{t.anio ?? ''} · {t.tipo === 'pelicula' ? 'Película' : 'Serie'}{t.nota ? ` · ★ ${t.nota.toFixed(1)}` : ''}</div>
+						<EstadoBiblioteca estado={t.estado} esSerie={t.tipo === 'serie'} enEmision={!!t.en_emision} faltan={t.faltan_emitidos ?? 0} />
+					</div>
+				</a>
+			{/each}
 		</div>
-	</a>
+	</section>
 {/if}
 
 {#if data.activas.length}
@@ -48,12 +73,24 @@
 {/each}
 
 <style>
-	.hero { position: relative; display: block; overflow: hidden; margin-top: -56px; padding-top: 56px; }
-	.hero-contenido { position: relative; display: flex; align-items: flex-end; gap: 16px; padding-top: 70px; padding-bottom: 20px; }
-	.hero-poster { width: 110px; flex: none; }
-	.etiqueta { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--acento); font-weight: 700; }
-	h1 { font-size: 26px; margin: 4px 0; }
-	p { margin: 0 0 8px; }
+	.buscador { position: relative; margin-top: 14px; }
+	.buscador svg { position: absolute; left: 30px; top: 13px; color: var(--tenue); pointer-events: none; }
+	.buscador input { padding-left: 40px; font-size: 16px; border-radius: 999px; }
+	.destacados { margin-top: 20px; }
+	.destacados h2 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
+	.rejilla-dest { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+	.dest {
+		position: relative; display: block; overflow: hidden; border-radius: var(--radio);
+		aspect-ratio: 16 / 10; background: var(--superficie-2);
+	}
+	.dest.principal { grid-column: 1 / -1; aspect-ratio: 16 / 8; }
+	.dest img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+	.dest .sombra { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, #000a 100%); }
+	.dest-info { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px; display: grid; gap: 3px; justify-items: start; color: #fff; }
+	.etiqueta { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #bcd0ff; font-weight: 700; }
+	.dest-titulo { font-weight: 700; font-size: 15px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; text-shadow: 0 1px 4px #000a; }
+	.dest.principal .dest-titulo { font-size: 22px; }
+	.dest-meta { font-size: 12px; color: #ffffffc9; }
 	.activas h2 { font-size: 17px; margin: 16px 0 10px; }
 	.lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 	.activa { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: var(--radio); background: var(--superficie); }
@@ -61,9 +98,9 @@
 	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 	.fila strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	@media (min-width: 900px) {
-		.hero-contenido { padding-top: 140px; padding-bottom: 36px; gap: 28px; }
-		.hero-poster { width: 180px; }
-		h1 { font-size: 40px; }
+		.rejilla-dest { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+		.dest.principal { grid-column: span 2; grid-row: span 2; aspect-ratio: auto; }
+		.dest.principal .dest-titulo { font-size: 28px; }
 		.lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 	}
 </style>

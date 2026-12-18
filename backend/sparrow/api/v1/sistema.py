@@ -3,13 +3,14 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sparrow import __version__, ajustes_app
+from sparrow import __version__, ajustes_app, avisos, secretos
 from sparrow.auth.deps import Actor, requiere
 from sparrow.db import get_sesion
 from sparrow.errores import ErrorApi, no_encontrado
 from sparrow.models import Ajuste, Evento
 from sparrow.schemas.comun import Pagina, Paginacion
-from sparrow.schemas.sistema import AjusteIn, AjusteOut, EventoOut, Salud
+from sparrow.schemas.sistema import AjusteIn, AjusteOut, AvisoPruebaOut, EventoOut, ProveedorSubtitulosOut, Salud
+from sparrow.subtitulos.buscador import LIMITES_DIARIOS, PROVEEDORES
 
 router = APIRouter(prefix="/sistema", tags=["sistema"])
 
@@ -60,15 +61,69 @@ async def ajuste_leer(clave: str, _: Actor = Depends(requiere("admin")), s: Asyn
     return {"clave": clave, "valor": ajustes_app.DEFECTOS[clave], "defecto": True}
 
 
+@router.get("/subtitulos", response_model=list[ProveedorSubtitulosOut])
+async def subtitulos(_: Actor = Depends(requiere("admin")), s: AsyncSession = Depends(get_sesion)):
+    """Fuentes de subtítulos conocidas y su estado. De las credenciales solo
+    se dice si están guardadas en el fichero de secretos, nunca su valor."""
+    activos = await ajustes_app.leer(s, "subtitulos.proveedores")
+    salida = []
+    for pid, info in PROVEEDORES.items():
+        credenciales = None
+        if info["requiere_cuenta"]:
+            credenciales = secretos.existe("opensubtitles.usuario") and secretos.existe("opensubtitles.password")
+        salida.append(ProveedorSubtitulosOut(
+            id=pid, nombre=info["nombre"], descripcion=info["descripcion"],
+            activo=pid in activos, requiere_cuenta=info["requiere_cuenta"],
+            credenciales_configuradas=credenciales, limite_diario=LIMITES_DIARIOS.get(pid),
+        ))
+    return salida
+
+
+@router.post("/avisos/probar", response_model=AvisoPruebaOut)
+async def avisos_probar(_: Actor = Depends(requiere("admin")), s: AsyncSession = Depends(get_sesion)):
+    """Envía el aviso de prueba a Home Assistant por el mismo camino que los reales."""
+    if not await ajustes_app.leer(s, "avisos.ha_activo"):
+        return AvisoPruebaOut(ok=False, detalle="Los avisos están desactivados en los ajustes.")
+    ok, detalle = await avisos.enviar(
+        str(await ajustes_app.leer(s, "avisos.ha_url")),
+        "Sparrow · prueba de aviso",
+        "Si ves esto en el móvil, los avisos de Sparrow vía Home Assistant funcionan.",
+    )
+    return AvisoPruebaOut(ok=ok, detalle=detalle)
+
+
 @router.put("/ajustes/{clave}", response_model=AjusteOut)
 async def ajuste_guardar(clave: str, datos: AjusteIn, _: Actor = Depends(requiere("admin")), s: AsyncSession = Depends(get_sesion)):
     if clave == "importacion.raices":
         datos.valor = _validar_raices(datos.valor)
+    elif clave == "subtitulos.proveedores":
+        datos.valor = _validar_proveedores(datos.valor)
+    elif clave == "avisos.ha_activo":
+        if not isinstance(datos.valor, bool):
+            raise ErrorApi(422, "avisos.ha_activo debe ser verdadero o falso", "validacion")
+    elif clave == "avisos.ha_url":
+        datos.valor = _validar_url_ha(datos.valor)
     stmt = insert(Ajuste).values(clave=clave, valor=datos.valor)
     stmt = stmt.on_conflict_do_update(index_elements=["clave"], set_={"valor": stmt.excluded.valor, "actualizado": func.now()})
     await s.execute(stmt)
     await s.commit()
     return await s.get(Ajuste, clave, populate_existing=True)
+
+
+def _validar_proveedores(v) -> list:
+    """Lista de ids de proveedor conocidos, sin duplicados y en el orden dado."""
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise ErrorApi(422, "subtitulos.proveedores debe ser una lista de textos")
+    desconocidos = [x for x in v if x not in PROVEEDORES]
+    if desconocidos:
+        raise ErrorApi(422, f"proveedores de subtítulos desconocidos: {', '.join(desconocidos)}")
+    return list(dict.fromkeys(v))
+
+
+def _validar_url_ha(v) -> str:
+    if not isinstance(v, str) or not v.strip().lower().startswith(("http://", "https://")):
+        raise ErrorApi(422, "avisos.ha_url debe ser una URL http(s) de Home Assistant")
+    return v.strip().rstrip("/")
 
 
 def _validar_raices(v) -> dict:

@@ -1,5 +1,5 @@
 import type {
-	Ajuste, ClienteDescarga, NuevoClienteDescarga, PruebaCliente, TipoCliente,
+	Ajuste, AvisoPrueba, ClienteDescarga, NuevoClienteDescarga, PruebaCliente, ProveedorSubtitulos, TipoCliente,
 	Descarga, EpisodioFicha, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, PaginaCatalogo, Peticion,
 	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Trabajo, Yo
 } from './tipos.ts';
@@ -59,6 +59,9 @@ export interface Api {
 	ajustes(): Promise<Ajuste[]>;
 	ajuste(clave: string): Promise<Ajuste & { defecto: boolean }>;
 	ponerAjuste(clave: string, valor: unknown): Promise<Ajuste>;
+	// fuentes de subtítulos y avisos a Home Assistant (admin)
+	subtitulos(): Promise<ProveedorSubtitulos[]>;
+	probarAviso(): Promise<AvisoPrueba>;
 }
 
 const qs = (o: Record<string, unknown>) => {
@@ -144,6 +147,8 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 
 		ajustes: () => get('/sistema/ajustes'),
 		ajuste: (clave) => get(`/sistema/ajustes/${encodeURIComponent(clave)}`),
-		ponerAjuste: (clave, valor) => req('PUT', `/sistema/ajustes/${encodeURIComponent(clave)}`, { valor })
+		ponerAjuste: (clave, valor) => req('PUT', `/sistema/ajustes/${encodeURIComponent(clave)}`, { valor }),
+		subtitulos: () => get('/sistema/subtitulos'),
+		probarAviso: () => req('POST', '/sistema/avisos/probar')
 	};
 }

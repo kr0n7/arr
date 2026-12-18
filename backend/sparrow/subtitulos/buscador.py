@@ -16,6 +16,33 @@ ESPERAS = [timedelta(hours=6), timedelta(hours=12), timedelta(days=1), timedelta
            timedelta(days=4), timedelta(days=7)]
 LIMITES_DIARIOS = {"opensubtitlescom": 20}
 
+# Catálogo de proveedores conocidos (los que trae subliminal y usa la app).
+# `requiere_cuenta`: sin credenciales en el fichero de secretos, el proveedor
+# se salta al buscar (OpenSubtitles.com es el único así).
+PROVEEDORES: dict[str, dict] = {
+    "opensubtitlescom": {
+        "nombre": "OpenSubtitles.com",
+        "descripcion": "La fuente más amplia, para películas y series. Necesita una cuenta "
+                       "(gratuita) guardada en el fichero de secretos del contenedor.",
+        "requiere_cuenta": True,
+    },
+    "subtitulamos": {
+        "nombre": "Subtitulamos",
+        "descripcion": "Series en castellano. Sin cuenta.",
+        "requiere_cuenta": False,
+    },
+    "gestdown": {
+        "nombre": "Gestdown",
+        "descripcion": "Series recientes a través de la API de Addic7ed. Sin cuenta.",
+        "requiere_cuenta": False,
+    },
+    "podnapisi": {
+        "nombre": "Podnapisi",
+        "descripcion": "Base comunitaria amplia, películas y series. Sin cuenta.",
+        "requiere_cuenta": False,
+    },
+}
+
 
 @dataclass
 class Candidato:

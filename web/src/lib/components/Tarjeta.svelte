@@ -22,7 +22,7 @@
 	.img { position: relative; transition: transform .15s; }
 	.tarjeta:hover .img, .tarjeta:focus-visible .img { transform: translateY(-3px); }
 	.estado { position: absolute; top: 6px; left: 6px; }
-	.titulo { margin-top: 8px; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.meta { font-size: 12px; }
+	.titulo { margin-top: 6px; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.meta { font-size: 11.5px; }
 	.alias { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-style: italic; }
 </style>

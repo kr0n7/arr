@@ -1,8 +1,48 @@
 <script lang="ts">
 	import { goto, refreshAll } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import { api, type Ambito } from '#lib/api/index.ts';
 	import { haceCuanto } from '#lib/formato.ts';
 	let { data } = $props();
+
+	// Avisos vía Home Assistant (solo admin): se cargan al entrar y se guardan
+	// como ajustes del sistema, igual que el resto de la configuración.
+	let haActivo = $state(true);
+	let haUrl = $state('http://192.168.1.100:8123');
+	let msgAvisos = $state('');
+	let falloAvisos = $state('');
+	let probando = $state(false);
+
+	onMount(async () => {
+		if (data.yo?.rol !== 'admin') return;
+		const [a, u] = await Promise.all([
+			api.ajuste('avisos.ha_activo').catch(() => null),
+			api.ajuste('avisos.ha_url').catch(() => null)
+		]);
+		if (a) haActivo = a.valor !== false;
+		if (u && typeof u.valor === 'string') haUrl = u.valor;
+	});
+
+	async function guardarAvisos(e: SubmitEvent) {
+		e.preventDefault();
+		msgAvisos = falloAvisos = '';
+		try {
+			await api.ponerAjuste('avisos.ha_activo', haActivo);
+			await api.ponerAjuste('avisos.ha_url', haUrl.trim());
+			msgAvisos = 'Avisos guardados.';
+		} catch (err) { falloAvisos = (err as Error).message; }
+	}
+
+	async function probarAviso() {
+		probando = true;
+		msgAvisos = falloAvisos = '';
+		try {
+			const r = await api.probarAviso();
+			if (r.ok) msgAvisos = 'Aviso de prueba enviado: mira el móvil.';
+			else falloAvisos = r.detalle;
+		} catch (err) { falloAvisos = (err as Error).message; }
+		finally { probando = false; }
+	}
 
 	let nombre = $state('');
 	let ambito = $state<Ambito>('lectura');
@@ -69,6 +109,34 @@
 			<div><strong>Carpetas de la biblioteca</strong><div class="tenue pequeno">Dónde van películas, series y anime</div></div>
 			<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
 		</a>
+
+		<a class="tarjeta fila enlace" href="/subtitulos">
+			<div><strong>Fuentes de subtítulos</strong><div class="tenue pequeno">Indexadores de subtítulos activos y si tienen cuenta</div></div>
+			<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
+		</a>
+
+		<section class="tarjeta">
+			<h2>Avisos al completar una petición</h2>
+			<p class="tenue pequeno">
+				Cuando una petición pasa a disponible, Sparrow avisa al móvil a través de Home Assistant.
+				Si Home Assistant no responde, el aviso se pierde y la petición se completa igual.
+			</p>
+			<form class="avisos" onsubmit={guardarAvisos}>
+				<label class="interruptor">
+					<input type="checkbox" bind:checked={haActivo} />
+					<span>Enviar avisos</span>
+				</label>
+				<label>URL de Home Assistant <span class="tenue">(tal como se ve desde Sparrow)</span>
+					<input class="campo" bind:value={haUrl} placeholder="http://192.168.1.100:8123" inputmode="url" />
+				</label>
+				<div class="fila-botones">
+					<button class="boton secundario" type="submit">Guardar</button>
+					<button class="boton secundario" type="button" onclick={probarAviso} disabled={probando}>{probando ? 'Enviando…' : 'Enviar aviso de prueba'}</button>
+				</div>
+			</form>
+			{#if msgAvisos}<p class="pequeno ok-txt">{msgAvisos}</p>{/if}
+			{#if falloAvisos}<p class="error pequeno">{falloAvisos}</p>{/if}
+		</section>
 	{/if}
 
 	<section class="tarjeta">
@@ -126,6 +194,12 @@
 	code { font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
 	.crear { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
 	.crear select { width: auto; }
+	.avisos { display: grid; gap: 10px; }
+	.avisos label { display: grid; gap: 4px; font-size: 13px; color: var(--tenue); }
+	.avisos .interruptor { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--texto); cursor: pointer; }
+	.interruptor input { width: 18px; height: 18px; accent-color: var(--acento); }
+	.fila-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+	.ok-txt { color: var(--ok); }
 	.pass { display: grid; gap: 8px; }
 	.nuevo { background: var(--superficie-2); border: 1px solid var(--acento); border-radius: var(--radio); padding: 10px; display: grid; gap: 6px; }
 	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

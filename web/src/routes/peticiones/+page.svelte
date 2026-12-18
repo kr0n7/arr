@@ -7,9 +7,15 @@
 	import Progreso from '#lib/components/Progreso.svelte';
 	let { data } = $props();
 
-	let filtro = $state<'activas' | 'todas'>('activas');
+	let filtro = $state<'activas' | 'completadas' | 'todas'>('activas');
 	const hayActivas = $derived(data.peticiones.some((p) => PETICION_ACTIVA.includes(p.estado)));
-	const lista = $derived(filtro === 'activas' ? data.peticiones.filter((p) => PETICION_ACTIVA.includes(p.estado)) : data.peticiones);
+	const lista = $derived(
+		filtro === 'activas'
+			? data.peticiones.filter((p) => PETICION_ACTIVA.includes(p.estado))
+			: filtro === 'completadas'
+				? data.peticiones.filter((p) => p.estado === 'disponible')
+				: data.peticiones
+	);
 	const descargaDe = (obraId: number) => data.descargas.find((d) => d.obra_id === obraId);
 
 	$effect(() => {
@@ -49,11 +55,12 @@
 
 	<div class="filtros">
 		<button class:activo={filtro === 'activas'} onclick={() => (filtro = 'activas')}>En curso</button>
+		<button class:activo={filtro === 'completadas'} onclick={() => (filtro = 'completadas')}>Completadas</button>
 		<button class:activo={filtro === 'todas'} onclick={() => (filtro = 'todas')}>Todas</button>
 	</div>
 
 	{#if !lista.length}
-		<p class="tenue vacio">{filtro === 'activas' ? 'Nada en curso.' : 'Aún no hay peticiones.'} <a href="/buscar">Buscar algo</a></p>
+		<p class="tenue vacio">{filtro === 'activas' ? 'Nada en curso.' : filtro === 'completadas' ? 'Nada completado todavía.' : 'Aún no hay peticiones.'} <a href="/buscar">Buscar algo</a></p>
 	{/if}
 
 	<div class="lista">

@@ -198,8 +198,18 @@ const clientesDescarga: ClienteDescarga[] = [
 		ajustes: { carpeta: '/downloads', categorias: { pelicula: { carpeta: '/downloads/peliculas', etiqueta: 'peliculas' }, serie: { carpeta: '/downloads/series', etiqueta: 'series' } }, mapeo_rutas: { remota: '/downloads', local: '/media/downloads' } } }
 ];
 const ajustesMock: Record<string, unknown> = {
-	'importacion.raices': { pelicula: '/media/peliculas', serie: '/media/series', anime_serie: '/media/anime' }
+	'importacion.raices': { pelicula: '/media/peliculas', serie: '/media/series', anime_serie: '/media/anime' },
+	'subtitulos.proveedores': ['opensubtitlescom', 'subtitulamos', 'gestdown', 'podnapisi'],
+	'avisos.ha_activo': true,
+	'avisos.ha_url': 'http://192.168.1.100:8123'
 };
+
+const PROVEEDORES_SUBS = [
+	{ id: 'opensubtitlescom', nombre: 'OpenSubtitles.com', descripcion: 'La fuente más amplia, para películas y series. Necesita una cuenta (gratuita) guardada en el fichero de secretos del contenedor.', requiere_cuenta: true, credenciales_configuradas: false, limite_diario: 20 },
+	{ id: 'subtitulamos', nombre: 'Subtitulamos', descripcion: 'Series en castellano. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null },
+	{ id: 'gestdown', nombre: 'Gestdown', descripcion: 'Series recientes a través de la API de Addic7ed. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null },
+	{ id: 'podnapisi', nombre: 'Podnapisi', descripcion: 'Base comunitaria amplia, películas y series. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null }
+];
 
 export const apiMock: Api & { marca: string } = {
 	marca: MARCA_MOCK,
@@ -401,6 +411,18 @@ export const apiMock: Api & { marca: string } = {
 		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
 		ajustesMock[clave] = valor;
 		return { clave, valor };
+	},
+	async subtitulos() {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		const activos = ajustesMock['subtitulos.proveedores'] as string[];
+		return PROVEEDORES_SUBS.map((p) => ({ ...p, activo: activos.includes(p.id) }));
+	},
+	async probarAviso() {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		await espera(300);
+		return ajustesMock['avisos.ha_activo']
+			? { ok: true, detalle: 'Home Assistant aceptó el aviso' }
+			: { ok: false, detalle: 'Los avisos están desactivados en los ajustes.' };
 	},
 	async presupuestos(id) {
 		actual();

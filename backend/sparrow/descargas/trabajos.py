@@ -1,6 +1,7 @@
 """Trabajos de descargas: seguimiento en el cliente de descargas, importación y subtítulos."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +25,10 @@ from . import clientes
 from .cliente import ErrorCliente
 
 log = logging.getLogger(__name__)
+
+# Referencias a los avisos en vuelo: sin ellas, el recolector podría
+# cancelarlos a mitad (las tareas de asyncio solo se referencian débilmente).
+_tareas_aviso: set[asyncio.Task] = set()
 
 
 def calidad_de(parseo: dict) -> str:
@@ -59,8 +64,19 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
                 await _seguir_cliente(s, cli, lista, cambios)
             except ErrorCliente as e:
                 errores.append(f"{cli.nombre}: {e}")
-        await _peticiones_disponibles(s)
+        completadas = await _peticiones_disponibles(s)
+        aviso_ha = None
+        if completadas and await ajustes_app.leer(s, "avisos.ha_activo"):
+            aviso_ha = str(await ajustes_app.leer(s, "avisos.ha_url"))
         await s.commit()
+        if aviso_ha:
+            # Dispara y olvida: el aviso nunca bloquea ni rompe el seguimiento.
+            from sparrow import avisos
+
+            for titulo, tipo in completadas:
+                tarea = asyncio.create_task(avisos.avisar_peticion_completada(titulo, tipo, aviso_ha))
+                _tareas_aviso.add(tarea)
+                tarea.add_done_callback(_tareas_aviso.discard)
         if errores and len(errores) == len(grupos):
             raise ErrorDefinitivo("; ".join(errores))
         return {**cambios, **({"errores": errores} if errores else {})}
@@ -205,9 +221,11 @@ async def _importar(s, d: Descarga, t, release: Release | None, mapeo: clientes.
                     eventos.registrar(s, "plex_error", f"Plex: {e}", nivel="aviso", obra_id=obra.id)
 
 
-async def _peticiones_disponibles(s) -> None:
-    """Una petición en 'descargando' pasa a 'disponible' cuando no le queda nada activo."""
+async def _peticiones_disponibles(s) -> list[tuple[str, str]]:
+    """Una petición en 'descargando' pasa a 'disponible' cuando no le queda nada activo.
+    Devuelve (título, tipo) de las que acaban de completarse, para avisar."""
     peticiones = (await s.execute(select(Peticion).where(Peticion.estado == "descargando"))).scalars().all()
+    completadas: list[tuple[str, str]] = []
     for p in peticiones:
         activas = (await s.execute(select(func.count()).select_from(Descarga).where(
             Descarga.obra_id == p.obra_id, Descarga.estado.in_(("encolada", "descargando", "sembrando"))
@@ -217,6 +235,9 @@ async def _peticiones_disponibles(s) -> None:
         if activas == 0 and importadas > 0:
             p.estado = "disponible"
             eventos.registrar(s, "disponible", f"Disponible: petición {p.id}", obra_id=p.obra_id)
+            obra = await s.get(Obra, p.obra_id)
+            completadas.append((obra.titulo, obra.tipo) if obra else (f"Obra {p.obra_id}", "pelicula"))
+    return completadas
 
 
 # ---------------- subtítulos ----------------

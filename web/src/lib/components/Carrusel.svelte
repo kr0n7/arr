@@ -49,7 +49,7 @@
 	section { margin: 22px 0; }
 	h2 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
 	.fila {
-		display: grid; grid-auto-flow: column; grid-auto-columns: 34%; gap: 12px;
+		display: grid; grid-auto-flow: column; grid-auto-columns: 26%; gap: 10px;
 		overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; padding: 0 16px 6px;
 		scrollbar-width: none;
 	}
@@ -61,6 +61,6 @@
 		background: transparent; color: var(--acento); font-weight: 650; cursor: pointer;
 	}
 	.ver-mas:disabled { opacity: .55; cursor: default; }
-	@media (min-width: 600px) { .fila { grid-auto-columns: 22%; } }
-	@media (min-width: 900px) { .fila { grid-auto-columns: 160px; padding: 0 32px 6px; scroll-padding: 0 32px; gap: 16px; } }
+	@media (min-width: 600px) { .fila { grid-auto-columns: 17%; } }
+	@media (min-width: 900px) { .fila { grid-auto-columns: 124px; padding: 0 32px 6px; scroll-padding: 0 32px; gap: 12px; } }
 </style>

@@ -335,6 +335,23 @@ export interface Ajuste {
 	valor: unknown;
 }
 
+/** Fuente (indexador) de subtítulos y su estado, de /sistema/subtitulos. */
+export interface ProveedorSubtitulos {
+	id: string;
+	nombre: string;
+	descripcion: string;
+	activo: boolean;
+	requiere_cuenta: boolean;
+	/** Solo si requiere cuenta: si hay credenciales guardadas (nunca el valor). */
+	credenciales_configuradas: boolean | null;
+	limite_diario: number | null;
+}
+
+export interface AvisoPrueba {
+	ok: boolean;
+	detalle: string;
+}
+
 /** importacion.raices: carpetas de la biblioteca vistas desde el contenedor. */
 export interface Raices {
 	pelicula: string;

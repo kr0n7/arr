@@ -30,6 +30,9 @@ class Ajustes(BaseSettings):
 
     bd_url: str = _bd_defecto()
     secretos: str = "/run/secrets/sparrow.toml"
+    # Token de larga duración de Home Assistant (avisos al móvil), montado
+    # como fichero de solo lectura; su contenido nunca pasa por la BBDD.
+    ha_token: str = "/run/secrets/ha_token"
     cookie_secure: bool = False
     autoaprobar: bool = False
     admin_usuario: str | None = None
