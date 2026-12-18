@@ -24,7 +24,10 @@ COPY backend/pyproject.toml /src/backend/pyproject.toml
 RUN mkdir -p /src/backend/sparrow && touch /src/backend/sparrow/__init__.py \
     && /opt/venv/bin/pip install /src/backend && /opt/venv/bin/pip uninstall -y sparrow
 COPY backend/sparrow /src/backend/sparrow
-RUN /opt/venv/bin/pip install --no-deps /src/backend \
+# Fuera los restos de la instalación del stub: si queda build/ con el
+# __init__.py vacío, setuptools lo cree más nuevo que el real y no lo recopia.
+RUN rm -rf /src/backend/build /src/backend/sparrow.egg-info \
+    && /opt/venv/bin/pip install --no-deps /src/backend \
     && /opt/venv/bin/pip uninstall -y pip
 
 # ---- s6-overlay: solo el binario de la arquitectura de destino, con checksum ----
