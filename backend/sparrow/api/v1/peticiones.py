@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sparrow import eventos
 from sparrow.api.v1.obras import crear_obra
 from sparrow.auth.deps import Actor, requiere
+from sparrow.catalogo.estado import estados
+from sparrow.catalogo.modelos import TipoObra
 from sparrow.config import ajustes
 from sparrow.db import get_sesion
 from sparrow.errores import ErrorApi, no_encontrado
@@ -26,6 +28,20 @@ async def _cargar(s: AsyncSession, pid: int, actor: Actor) -> Peticion:
     if p is None or (not actor.es_admin and p.usuario_id != actor.usuario.id):
         raise no_encontrado("petición")
     return p
+
+
+async def _con_detalle(s: AsyncSession, salidas: list[PeticionOut]) -> list[PeticionOut]:
+    """Rellena el estado en biblioteca (y su detalle) de cada petición, para
+    que la lista distinga «Completa» de «En emisión · al día» o «Parcial»."""
+    if not salidas:
+        return salidas
+    est = await estados(s, ((TipoObra(o.obra.tipo), o.obra.tmdb_id) for o in salidas))
+    for o in salidas:
+        if e := est.get((TipoObra(o.obra.tipo), o.obra.tmdb_id)):
+            o.estado_biblioteca = e.estado
+            o.en_emision, o.faltan_emitidos, o.proximo_episodio_fecha = (
+                e.en_emision, e.faltan_emitidos, e.proximo_episodio)
+    return salidas
 
 
 async def _aprobar(s: AsyncSession, p: Peticion, actor: Actor) -> None:
@@ -54,7 +70,8 @@ async def listar(
             select(Peticion).where(*filtro).order_by(Peticion.creada.desc()).limit(pag.limite).offset(pag.desplazamiento)
         )
     ).unique().scalars().all()
-    return Pagina(items=[PeticionOut.de(p) for p in items], total=total, limite=pag.limite, desplazamiento=pag.desplazamiento)
+    salidas = await _con_detalle(s, [PeticionOut.de(p) for p in items])
+    return Pagina(items=salidas, total=total, limite=pag.limite, desplazamiento=pag.desplazamiento)
 
 
 @router.post("", response_model=PeticionOut, status_code=201)
@@ -124,7 +141,7 @@ async def _vigilar(s: AsyncSession, obra_id: int, temporadas: set[int], episodio
 
 @router.get("/{pid}", response_model=PeticionOut)
 async def obtener(pid: int, actor: Actor = Depends(requiere("lectura")), s: AsyncSession = Depends(get_sesion)):
-    return PeticionOut.de(await _cargar(s, pid, actor))
+    return (await _con_detalle(s, [PeticionOut.de(await _cargar(s, pid, actor))]))[0]
 
 
 @router.delete("/{pid}", status_code=204)

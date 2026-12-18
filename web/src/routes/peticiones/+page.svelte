@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { PETICION_ACTIVA, bytes, duracion, haceCuanto, imagen } from '#lib/formato.ts';
+	import { PETICION_ACTIVA, bytes, duracion, fechaCorta, haceCuanto, imagen } from '#lib/formato.ts';
 	import Poster from '#lib/components/Poster.svelte';
+	import EstadoBiblioteca from '#lib/components/EstadoBiblioteca.svelte';
 	import EstadoPeticion from '#lib/components/EstadoPeticion.svelte';
 	import Progreso from '#lib/components/Progreso.svelte';
 	let { data } = $props();
@@ -65,6 +66,12 @@
 					<div class="tenue pequeno">
 						{p.obra?.tipo === 'serie' ? 'Serie' : 'Película'}{p.temporadas?.length ? ` · T${p.temporadas.join(', T')}` : ''} · {p.usuario ?? ''} · {haceCuanto(p.creada)}
 					</div>
+					{#if p.estado_biblioteca}
+						<div class="fila-bib">
+							<EstadoBiblioteca estado={p.estado_biblioteca} esSerie={p.obra?.tipo === 'serie'} enEmision={!!p.en_emision} faltan={p.faltan_emitidos ?? 0} />
+							{#if p.en_emision && p.proximo_episodio_fecha}<span class="tenue pequeno">Próximo episodio el {fechaCorta(p.proximo_episodio_fecha)}</span>{/if}
+						</div>
+					{/if}
 					{#if d}
 						<Progreso valor={d.progreso} />
 						<div class="tenue pequeno">{Math.round(d.progreso * 100)} %{d.tamano ? ` de ${bytes(d.tamano)}` : ''}{d.eta_segundos ? ` · quedan ${duracion(d.eta_segundos)}` : ''}</div>
@@ -93,6 +100,7 @@
 	.info { flex: 1; min-width: 0; display: grid; gap: 6px; align-content: start; }
 	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 	.fila strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila-bib { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 	.vacio { text-align: center; margin-top: 30px; }
 	.vacio a { color: var(--acento); }
 	@media (min-width: 900px) { .lista { grid-template-columns: repeat(2, minmax(0, 1fr)); } .presupuesto { max-width: 720px; } }

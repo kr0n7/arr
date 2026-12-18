@@ -162,10 +162,14 @@ function estadoBiblioteca(s: Semilla): EstadoBiblioteca {
 }
 
 function item(s: Semilla): ItemCatalogo {
+	const est = estadoBiblioteca(s);
 	return {
 		tmdb_id: s.tmdb_id, tipo: s.tipo, titulo: s.titulo, titulo_original: s.titulo_original, anio: s.anio,
 		poster: null, fondo: null, nota: s.nota, obra_id: s.estado !== 'no_disponible' || ultimaDe(s.tipo, s.tmdb_id) ? s.tmdb_id : null,
-		estado: estadoBiblioteca(s), anime: !!s.anime
+		estado: est, anime: !!s.anime,
+		en_emision: !!s.en_emision,
+		faltan_emitidos: est === 'parcial' ? 2 : 0,
+		proximo_episodio_fecha: s.en_emision ? new Date(Date.now() + 6 * 86400_000).toISOString().slice(0, 10) : null
 	};
 }
 
@@ -228,6 +232,21 @@ export const apiMock: Api & { marca: string } = {
 	async novedades() {
 		actual(); await espera();
 		return secciones.map((c) => ({ ...c, items: semillas.filter((x) => x.secciones.includes(c.id)).map(item) }));
+	},
+	async masDeSeccion(clave, pagina) {
+		actual(); await espera();
+		// La demo no tiene más páginas que las de portada.
+		return { items: [], pagina, total_paginas: pagina, total: 0 };
+	},
+	async trabajos(f = {}) {
+		actual(); await espera(60);
+		const ahora = Date.now();
+		const lista = [
+			{ id: 5, tipo: 'catalogo.actualizar_obra', estado: 'hecho' as const, prioridad: 0, intentos: 1, max_intentos: 3, programado_para: iso(ahora - 32 * 60_000), creado: iso(ahora - 32 * 60_000), iniciado: iso(ahora - 32 * 60_000), terminado: iso(ahora - 31 * 60_000), error: null },
+			{ id: 4, tipo: 'peticiones.procesar', estado: 'fallido' as const, prioridad: 0, intentos: 3, max_intentos: 3, programado_para: iso(ahora - 95 * 60_000), creado: iso(ahora - 95 * 60_000), iniciado: iso(ahora - 90 * 60_000), terminado: iso(ahora - 88 * 60_000), error: 'Sin releases que cumplan el perfil de calidad.' },
+			{ id: 3, tipo: 'descargas.seguimiento', estado: 'hecho' as const, prioridad: 0, intentos: 1, max_intentos: 3, programado_para: iso(ahora - 3 * 3600_000), creado: iso(ahora - 3 * 3600_000), iniciado: iso(ahora - 3 * 3600_000), terminado: iso(ahora - 3 * 3600_000 + 40_000), error: null }
+		];
+		return pag(lista.filter((t) => !f.estado || t.estado === f.estado));
 	},
 	async buscar(q, tipo) {
 		actual(); await espera();

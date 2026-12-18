@@ -10,9 +10,41 @@
 	--ok: #34d399;
 	--aviso: #fbbf24;
 	--error: #f87171;
+	--chip-fondo: #ffffff14;
+	--cabecera-1: #0b0d12f0;
+	--cabecera-2: #0b0d12b0;
+	--nav-fondo: #0f1219f2;
+	--velo-1: #0b0d1240;
+	--velo-2: #0b0d12c0;
+	--texto-suave: #cfd3dd;
+	--sobre-acento: #0b0d12;
 	--radio: 10px;
 	--nav-alto: 64px;
 	color-scheme: dark;
+}
+/* Tema claro: lo activa el script de app.html según la preferencia guardada
+   o, si no hay ninguna, según prefers-color-scheme del sistema. */
+:root[data-tema='claro'] {
+	--fondo: #f4f5f8;
+	--superficie: #ffffff;
+	--superficie-2: #e9ebf1;
+	--borde: #d4d9e2;
+	--texto: #171a21;
+	--tenue: #5d6577;
+	--acento: #3d63dd;
+	--acento-2: #7048e8;
+	--ok: #0b8754;
+	--aviso: #a86e00;
+	--error: #c92a2a;
+	--chip-fondo: #0b0d1212;
+	--cabecera-1: #f4f5f8f0;
+	--cabecera-2: #f4f5f8b0;
+	--nav-fondo: #fffffff2;
+	--velo-1: #f4f5f840;
+	--velo-2: #f4f5f8c0;
+	--texto-suave: #3c4356;
+	--sobre-acento: #ffffff;
+	color-scheme: light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--fondo); color: var(--texto); }
@@ -27,7 +59,7 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 .boton {
 	display: inline-flex; align-items: center; justify-content: center; gap: 8px;
 	min-height: 44px; padding: 0 18px; border-radius: 999px; border: 0;
-	background: var(--acento); color: #0b0d12; font-weight: 650; cursor: pointer;
+	background: var(--acento); color: var(--sobre-acento); font-weight: 650; cursor: pointer;
 }
 .boton:disabled { opacity: .55; cursor: default; }
 .boton.secundario { background: var(--superficie-2); color: var(--texto); border: 1px solid var(--borde); }

@@ -20,7 +20,7 @@
 				<span class="etiqueta">Destacado</span>
 				<h1>{destacado.titulo}</h1>
 				<p class="tenue">{destacado.anio} · {destacado.tipo === 'pelicula' ? 'Película' : 'Serie'}{destacado.nota ? ` · ★ ${destacado.nota.toFixed(1)}` : ''}</p>
-				<EstadoBiblioteca estado={destacado.estado} />
+				<EstadoBiblioteca estado={destacado.estado} esSerie={destacado.tipo === 'serie'} enEmision={!!destacado.en_emision} faltan={destacado.faltan_emitidos ?? 0} />
 			</div>
 		</div>
 	</a>

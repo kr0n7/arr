@@ -70,6 +70,19 @@ export interface ItemCatalogo {
 	popularidad?: number;
 	en_biblioteca?: boolean;
 	coincide_con?: string; // alias que encajó con la búsqueda
+	// Detalle del estado (series en biblioteca): sigue en emisión, emitidos que
+	// faltan y fecha (ISO) del próximo episodio, si se conoce.
+	en_emision?: boolean;
+	faltan_emitidos?: number;
+	proximo_episodio_fecha?: string | null;
+}
+
+/** Página de un listado del catálogo (forma de catalogo.Pagina del backend). */
+export interface PaginaCatalogo {
+	items: ItemCatalogo[];
+	pagina: number;
+	total_paginas: number;
+	total: number;
 }
 
 export interface Seccion {
@@ -97,6 +110,8 @@ export interface TemporadaFicha {
 	episodios: number;
 	fecha_emision: string | null;
 	estado: EstadoBiblioteca;
+	faltan_emitidos?: number; // emitidos que se siguen y no tienen fichero
+	proximo_episodio?: string | null; // fecha ISO del siguiente episodio, si se conoce
 	tmdb_temporadas: number[];
 	lista: EpisodioFicha[]; // vacía = cargar con api.episodios()
 }
@@ -147,6 +162,29 @@ export interface Peticion {
 	aprobada_en: string | null;
 	obra?: ObraResumen;
 	usuario?: string; // nombre
+	// Estado de la obra en la biblioteca, con detalle (lo rellena la API).
+	estado_biblioteca?: EstadoBiblioteca | null;
+	en_emision?: boolean;
+	faltan_emitidos?: number;
+	proximo_episodio_fecha?: string | null;
+}
+
+/* ---------- Trabajos (cola del sistema) ---------- */
+
+export type EstadoTrabajo = 'pendiente' | 'en_curso' | 'hecho' | 'fallido' | 'cancelado';
+
+export interface Trabajo {
+	id: number;
+	tipo: string;
+	estado: EstadoTrabajo;
+	prioridad: number;
+	intentos: number;
+	max_intentos: number;
+	programado_para: string;
+	creado: string;
+	iniciado: string | null;
+	terminado: string | null;
+	error: string | null;
 }
 
 export interface NuevaPeticion {

@@ -87,6 +87,8 @@ async def _con_estado(s: AsyncSession, items: list[ResultadoBusqueda]) -> list[R
     for i in items:
         if e := est.get((i.tipo, i.tmdb_id)):
             i.obra_id, i.estado, i.en_biblioteca = e.obra_id, e.estado, True
+            i.en_emision, i.faltan_emitidos, i.proximo_episodio_fecha = (
+                e.en_emision, e.faltan_emitidos, e.proximo_episodio)
     return items
 
 
@@ -317,4 +319,5 @@ async def ficha(
                             for t in obra.temporadas]
     if est:
         f.obra_id, f.estado, f.peticion_id, f.en_biblioteca = est.obra_id, est.estado, est.peticion_id, True
+        f.faltan_emitidos, f.proximo_episodio_fecha = est.faltan_emitidos, est.proximo_episodio
     return f

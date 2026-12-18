@@ -7,6 +7,6 @@
 </div>
 
 <style>
-	.barra { height: 6px; border-radius: 3px; background: #ffffff14; overflow: hidden; }
+	.barra { height: 6px; border-radius: 3px; background: var(--chip-fondo); overflow: hidden; }
 	div > div { height: 100%; background: linear-gradient(90deg, var(--acento), var(--acento-2)); transition: width .6s; }
 </style>
