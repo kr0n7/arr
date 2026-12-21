@@ -121,6 +121,7 @@ class ResultadoBusqueda(BaseModel):
     proximo_episodio_fecha: date | None = None
     puntuacion: float = 0.0  # relevancia calculada por la búsqueda
     coincide_con: str | None = None  # alias que ha dado la coincidencia
+    motivo: str | None = None  # por qué se recomienda (solo secciones de recomendaciones)
 
 
 class Pagina(BaseModel):

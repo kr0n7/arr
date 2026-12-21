@@ -13,9 +13,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sparrow import ajustes_app
 from sparrow.auth.deps import Actor, requiere
 from sparrow.db import get_sesion
 from sparrow.errores import ErrorApi, no_encontrado
+from sparrow.jobs import encolar
 from sparrow.models import catalogo as m
 
 from .dependencias import cliente_tmdb, cliente_tvmaze
@@ -23,6 +25,7 @@ from .estado import estados
 from .modelos import Alias, GrupoEpisodios, IdsExternos, Pagina, ResultadoBusqueda, Temporada, TipoObra
 from .numeracion import MapaTemporadas
 from .parser import ReleaseInfo, parsear_release
+from .recomendaciones import CLAVE_AJUSTE as CLAVE_RECOMENDACIONES
 from .repositorio import RepositorioAliasPG
 from .servicio import LISTADOS, Catalogo
 from .tmdb import NoEncontrado
@@ -72,6 +75,7 @@ class Seccion(BaseModel):
     id: str
     titulo: str
     items: list[ResultadoBusqueda]
+    fija: bool = False  # sin paginación «Ver más» (recomendaciones calculadas)
 
 
 class MapaTexto(BaseModel):
@@ -145,6 +149,46 @@ async def novedades(
                 break
         secciones.append(Seccion(id=clave, titulo=titulo, items=await _con_estado(s, unicos)))
     return secciones
+
+
+class RespuestaRecomendaciones(BaseModel):
+    generado_en: str | None = None
+    perfil: dict | None = None
+    secciones: list[Seccion] = Field(default_factory=list)
+
+
+@router.get("/recomendaciones", response_model=RespuestaRecomendaciones)
+async def recomendaciones(
+    actor: Actor = Depends(requiere("lectura")),
+    s: AsyncSession = Depends(get_sesion),
+):
+    """Estanterías personalizadas de la portada, calculadas por el trabajo
+    semanal `catalogo.recomendaciones` desde la propia biblioteca. El
+    estado se refresca al leer: lo que ya tienes (o ya sigues) sale de la
+    lista y lo pedido se muestra como tal."""
+    valor = await ajustes_app.leer(s, CLAVE_RECOMENDACIONES)
+    if not valor:
+        return RespuestaRecomendaciones()
+    secciones = []
+    for sec in valor.get("secciones", []):
+        items = [ResultadoBusqueda.model_validate(i) for i in sec.get("items", [])]
+        items = await _con_estado(s, items)
+        items = [i for i in items if i.estado not in ("disponible", "parcial", "vigilado")]
+        if items:
+            secciones.append(Seccion(id=sec["id"], titulo=sec["titulo"], items=items, fija=True))
+    return RespuestaRecomendaciones(
+        generado_en=valor.get("generado_en"), perfil=valor.get("perfil"), secciones=secciones)
+
+
+@router.post("/recomendaciones/refrescar", status_code=202)
+async def refrescar_recomendaciones(
+    actor: Actor = Depends(requiere("admin")),
+    s: AsyncSession = Depends(get_sesion),
+):
+    """Encola el cálculo de recomendaciones sin esperar al ciclo semanal."""
+    await encolar(s, "catalogo.recomendaciones", {}, clave_unica="recomendaciones:manual", commit=False)
+    await s.commit()
+    return {"encolado": True}
 
 
 @router.get("/tendencias", response_model=Pagina)

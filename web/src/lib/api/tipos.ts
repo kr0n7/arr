@@ -75,6 +75,7 @@ export interface ItemCatalogo {
 	en_emision?: boolean;
 	faltan_emitidos?: number;
 	proximo_episodio_fecha?: string | null;
+	motivo?: string | null; // por qué se recomienda (solo en recomendaciones)
 }
 
 /** Página de un listado del catálogo (forma de catalogo.Pagina del backend). */
@@ -89,6 +90,31 @@ export interface Seccion {
 	id: string;
 	titulo: string;
 	items: ItemCatalogo[];
+	fija?: boolean; // sin «Ver más»: sección calculada (recomendaciones)
+}
+
+/** Resumen del perfil de gustos que acompaña a las recomendaciones. */
+export interface PerfilGustos {
+	obras: number;
+	series: number;
+	peliculas: number;
+	anime_series: number;
+	anime_peliculas: number;
+	nota_media: number | null;
+	generos_series: string[];
+	generos_peliculas: string[];
+	decadas: Record<string, number>;
+	idiomas: Record<string, number>;
+	semillas_series: string[];
+	semillas_anime: string[];
+	semillas_peliculas: string[];
+	vistas_recientes: string[];
+}
+
+export interface RespuestaRecomendaciones {
+	generado_en: string | null;
+	perfil: PerfilGustos | null;
+	secciones: Seccion[];
 }
 
 /** Episodio como sale en la ficha: numeración oficial si la serie tiene mapa de temporadas;

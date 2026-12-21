@@ -193,6 +193,14 @@ class ClienteTMDB:
         """fuente: 'imdb_id' | 'tvdb_id'. Para migrar desde Sonarr/Radarr."""
         return await self.get(f"/find/{id_externo}", external_source=fuente)
 
+    async def afines(self, tipo: str, tmdb_id: int, relacion: str, pagina: int = 1) -> dict:
+        """tipo: 'movie' | 'tv'; relacion: 'recommendations' | 'similar'."""
+        return await self.get(f"/{tipo}/{tmdb_id}/{relacion}", ttl=TTL_LISTADO * 6, page=pagina)
+
+    async def descubrir(self, tipo: str, pagina: int = 1, **params: Any) -> dict:
+        """Discover con los filtros dados (géneros, votos, idioma, región...)."""
+        return await self.get(f"/discover/{tipo}", ttl=TTL_LISTADO * 6, page=pagina, **params)
+
 
 def _fecha_iso(valor: str | None):
     from datetime import date

@@ -1,7 +1,7 @@
 import type {
 	Ajuste, AvisoPrueba, ClienteDescarga, NuevoClienteDescarga, PruebaCliente, ProveedorSubtitulos, TipoCliente,
 	Descarga, EpisodioFicha, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, PaginaCatalogo, Peticion,
-	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Trabajo, Yo
+	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, RespuestaRecomendaciones, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Trabajo, Yo
 } from './tipos.ts';
 
 export class ApiError extends Error {
@@ -24,6 +24,9 @@ export interface Api {
 	revocarToken(id: number): Promise<void>;
 	// catálogo (PROVISIONAL)
 	novedades(): Promise<Seccion[]>;
+	/** Estanterías personalizadas desde la biblioteca (trabajo semanal). */
+	recomendaciones(): Promise<RespuestaRecomendaciones>;
+	refrescarRecomendaciones(): Promise<{ encolado: boolean }>;
 	/** Página siguiente de una sección de novedades (para «Ver más»). */
 	masDeSeccion(clave: string, pagina: number): Promise<PaginaCatalogo>;
 	buscar(q: string, tipo?: TipoObra): Promise<Paginado<ItemCatalogo>>;
@@ -109,6 +112,8 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 		revocarToken: (id) => req('DELETE', `/tokens/${id}`),
 
 		novedades: () => get('/catalogo/novedades'),
+		recomendaciones: () => get('/catalogo/recomendaciones'),
+		refrescarRecomendaciones: () => req('POST', '/catalogo/recomendaciones/refrescar'),
 		masDeSeccion: (clave, pagina) =>
 			clave === 'tendencias'
 				? get(`/catalogo/tendencias${qs({ pagina, ventana: 'week' })}`)

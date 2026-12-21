@@ -7,7 +7,7 @@ import logging
 
 from sqlalchemy import select
 
-from sparrow.jobs import Contexto, ErrorDefinitivo, trabajo
+from sparrow.jobs import Contexto, ErrorDefinitivo, periodico, trabajo
 from sparrow.models import catalogo as m
 
 from . import dependencias
@@ -132,3 +132,18 @@ async def sincronizar_obra(s, cat: Catalogo, fila: m.Obra) -> dict:
             origen_mapa = "manual"
     return {"ok": True, "alias": len(obra.alias), "temporadas": len(obra.temporadas), "episodios": n_eps,
             "mapa": origen_mapa}
+
+
+@periodico("catalogo.recomendaciones", cada_segundos=7 * 24 * 3600)
+async def recomendaciones(ctx: Contexto, payload: dict) -> dict:
+    """Refresco semanal de las estanterías de la portada: perfil de
+    gustos desde la biblioteca y recomendaciones afines (ver
+    catalogo/recomendaciones.py). La portada lee la instantánea de
+    sistema.ajuste; también se encola a mano desde la API (admin)."""
+    from .recomendaciones import generar_recomendaciones
+
+    cat = dependencias.catalogo_global()
+    async with ctx.sesion() as s:
+        res = await generar_recomendaciones(s, cat)
+        await s.commit()
+    return res

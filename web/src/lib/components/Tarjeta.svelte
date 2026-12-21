@@ -1,28 +1,68 @@
 <script lang="ts">
 	import type { ItemCatalogo } from '#lib/api/tipos.ts';
+	import { api } from '#lib/api/index.ts';
 	import Poster from './Poster.svelte';
 	import { fechaCorta, imagen } from '#lib/formato.ts';
 	import EstadoBiblioteca from './EstadoBiblioteca.svelte';
-	let { t }: { t: ItemCatalogo } = $props();
+	let { t, pedible = false }: { t: ItemCatalogo; pedible?: boolean } = $props();
+
+	// Pedir en un clic (solo en las estanterías de recomendaciones): usa el
+	// flujo de peticiones de siempre; en series pide la serie completa,
+	// para temporadas sueltas está la ficha.
+	let pidiendo = $state(false);
+	let pedida = $state(false);
+	let fallo = $state('');
+
+	async function pedir() {
+		if (pidiendo || pedida) return;
+		pidiendo = true;
+		fallo = '';
+		try {
+			await api.pedir({ tmdb_id: t.tmdb_id, tipo: t.tipo });
+			pedida = true;
+		} catch (e) {
+			fallo = (e as Error).message;
+		} finally {
+			pidiendo = false;
+		}
+	}
 </script>
 
-<a class="tarjeta" href="/titulo/{t.tipo}/{t.tmdb_id}">
-	<div class="img">
-		<Poster src={imagen(t.poster)} titulo={t.titulo} id={t.tmdb_id} />
-		<div class="estado"><EstadoBiblioteca estado={t.estado} esSerie={t.tipo === 'serie'} enEmision={!!t.en_emision} faltan={t.faltan_emitidos ?? 0} /></div>
-	</div>
-	<div class="titulo">{t.titulo}</div>
-	<div class="meta tenue">{t.anio ?? ''} · {t.tipo === 'pelicula' ? 'Película' : 'Serie'}</div>
-	{#if t.en_emision && t.proximo_episodio_fecha}<div class="meta tenue">Próximo episodio el {fechaCorta(t.proximo_episodio_fecha)}</div>{/if}
-	{#if t.coincide_con && t.coincide_con !== t.titulo}<div class="meta tenue alias">«{t.coincide_con}»</div>{/if}
-</a>
+<div class="tarjeta">
+	<a class="enlace" href="/titulo/{t.tipo}/{t.tmdb_id}">
+		<div class="img">
+			<Poster src={imagen(t.poster)} titulo={t.titulo} id={t.tmdb_id} />
+			<div class="estado"><EstadoBiblioteca estado={t.estado} esSerie={t.tipo === 'serie'} enEmision={!!t.en_emision} faltan={t.faltan_emitidos ?? 0} /></div>
+		</div>
+		<div class="titulo">{t.titulo}</div>
+		<div class="meta tenue">{t.anio ?? ''} · {t.tipo === 'pelicula' ? 'Película' : 'Serie'}{t.nota ? ` · ★ ${t.nota.toFixed(1)}` : ''}</div>
+		{#if t.en_emision && t.proximo_episodio_fecha}<div class="meta tenue">Próximo episodio el {fechaCorta(t.proximo_episodio_fecha)}</div>{/if}
+		{#if t.coincide_con && t.coincide_con !== t.titulo}<div class="meta tenue alias">«{t.coincide_con}»</div>{/if}
+	</a>
+	{#if t.motivo}<div class="meta tenue motivo">{t.motivo}</div>{/if}
+	{#if pedible && t.estado === 'no_disponible'}
+		<button class="pedir" onclick={pedir} disabled={pidiendo || pedida}>
+			{pedida ? '✓ Pedida' : pidiendo ? 'Pidiendo…' : '＋ Pedir'}
+		</button>
+		{#if fallo}<div class="meta error">{fallo}</div>{/if}
+	{/if}
+</div>
 
 <style>
 	.tarjeta { display: block; min-width: 0; }
+	.enlace { display: block; }
 	.img { position: relative; transition: transform .15s; }
-	.tarjeta:hover .img, .tarjeta:focus-visible .img { transform: translateY(-3px); }
+	.tarjeta:hover .img, .tarjeta:focus-within .img { transform: translateY(-3px); }
 	.estado { position: absolute; top: 6px; left: 6px; }
 	.titulo { margin-top: 6px; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.meta { font-size: 11.5px; }
 	.alias { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+	.motivo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.pedir {
+		margin-top: 6px; width: 100%; padding: 5px 8px; font-size: 12px; font-weight: 650;
+		border: 1px solid var(--borde); border-radius: 999px; background: var(--superficie);
+		color: var(--acento); cursor: pointer;
+	}
+	.pedir:disabled { opacity: .6; cursor: default; }
+	.error { color: var(--error); }
 </style>

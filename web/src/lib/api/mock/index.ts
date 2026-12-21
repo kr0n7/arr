@@ -199,7 +199,7 @@ const clientesDescarga: ClienteDescarga[] = [
 ];
 const ajustesMock: Record<string, unknown> = {
 	'importacion.raices': { pelicula: '/media/peliculas', serie: '/media/series', anime_serie: '/media/anime' },
-	'subtitulos.proveedores': ['opensubtitlescom', 'subtitulamos', 'gestdown'],
+	'subtitulos.proveedores': ['opensubtitlescom', 'subtitulamos', 'gestdown', 'podnapisi'],
 	'avisos.ha_activo': true,
 	'avisos.ha_url': 'http://192.168.1.100:8123'
 };
@@ -208,7 +208,7 @@ const PROVEEDORES_SUBS = [
 	{ id: 'opensubtitlescom', nombre: 'OpenSubtitles.com', descripcion: 'La fuente más amplia, para películas y series. Necesita una cuenta (gratuita) guardada en el fichero de secretos del contenedor.', requiere_cuenta: true, credenciales_configuradas: false, limite_diario: 20 },
 	{ id: 'subtitulamos', nombre: 'Subtitulamos', descripcion: 'Series en castellano. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null },
 	{ id: 'gestdown', nombre: 'Gestdown', descripcion: 'Series recientes a través de la API de Addic7ed. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null },
-	{ id: 'podnapisi', nombre: 'Podnapisi', descripcion: 'Base comunitaria amplia, películas y series. Sin cuenta. Fuera de servicio: su dominio dejó de resolver en 2026.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null, fuera_de_servicio: true }
+	{ id: 'podnapisi', nombre: 'Podnapisi', descripcion: 'Base comunitaria amplia, películas y series. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null }
 ];
 
 export const apiMock: Api & { marca: string } = {
@@ -242,6 +242,29 @@ export const apiMock: Api & { marca: string } = {
 	async novedades() {
 		actual(); await espera();
 		return secciones.map((c) => ({ ...c, items: semillas.filter((x) => x.secciones.includes(c.id)).map(item) }));
+	},
+	async recomendaciones() {
+		actual(); await espera();
+		const conMotivo = (ids: number[], motivo: string) =>
+			semillas.filter((x) => ids.includes(x.tmdb_id)).map((x) => ({ ...item(x), motivo }));
+		return {
+			generado_en: new Date().toISOString(),
+			perfil: {
+				obras: 422, series: 121, peliculas: 301, anime_series: 44, anime_peliculas: 15,
+				nota_media: 7.17, generos_series: ['Animación', 'Comedia', 'Action & Adventure'],
+				generos_peliculas: ['Aventura', 'Familia', 'Animación'], decadas: { '1980': 46, '1990': 64 },
+				idiomas: { en: 323, ja: 60 }, semillas_series: ['Cheers'], semillas_anime: ['Dragon Ball'],
+				semillas_peliculas: ['Regreso al futuro'], vistas_recientes: ['Tulsa King']
+			},
+			secciones: [
+				{ id: 'rec_series', titulo: 'Series en tu línea', fija: true, items: conMotivo([2011], 'Porque tienes Cheers') },
+				{ id: 'rec_anime', titulo: 'Anime en tu línea', fija: true, items: conMotivo([2010, 1003], 'Porque tienes Dragon Ball') }
+			]
+		};
+	},
+	async refrescarRecomendaciones() {
+		actual(); await espera();
+		return { encolado: true };
 	},
 	async masDeSeccion(clave, pagina) {
 		actual(); await espera();

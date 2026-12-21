@@ -5,11 +5,14 @@
 	let { c }: { c: Seccion } = $props();
 
 	// «Ver más»: la portada ya trae las páginas 1-2 de cada sección (máx. 20);
-	// se sigue paginando contra la API hasta agotar la sección.
+	// se sigue paginando contra la API hasta agotar la sección. Las
+	// secciones fijas (recomendaciones) no paginan: son la foto calculada.
+	// Las de recomendaciones permiten pedir en un clic desde la tarjeta.
 	let items = $state<ItemCatalogo[]>(c.items);
 	let pagina = $state(2);
-	let hayMas = $state(c.items.length >= 20);
+	let hayMas = $state(!c.fija && c.items.length >= 20);
 	let cargando = $state(false);
+	const pedible = c.id.startsWith('rec_');
 
 	async function verMas() {
 		if (cargando || !hayMas) return;
@@ -34,7 +37,7 @@
 		<h2 class="contenedor">{c.titulo}</h2>
 		<div class="fila">
 			{#each items as t (t.tipo + t.tmdb_id)}
-				<div class="celda"><Tarjeta {t} /></div>
+				<div class="celda"><Tarjeta {t} {pedible} /></div>
 			{/each}
 			{#if hayMas}
 				<div class="celda mas">

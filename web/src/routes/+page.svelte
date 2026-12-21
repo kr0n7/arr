@@ -60,12 +60,30 @@
 					<Poster src={imagen(p.obra?.poster ?? null)} titulo="" id={p.obra_id} ancho="40px" />
 					<div class="info">
 						<div class="fila"><strong>{p.obra?.titulo ?? `Obra ${p.obra_id}`}</strong><EstadoPeticion estado={p.estado} /></div>
-						
+
 					</div>
 				</a>
 			{/each}
 		</div>
 	</section>
+{/if}
+
+{#if data.recomendadas.length}
+	<section class="contenedor para-ti">
+		<h2>Para ti</h2>
+		{#if data.perfil}
+			<p class="tenue resumen">
+				Desde tu biblioteca ({data.perfil.series} series, {data.perfil.peliculas} películas,
+				{data.perfil.anime_series} series de anime): en series tiran
+				{data.perfil.generos_series.slice(0, 3).join(', ').toLowerCase()};
+				en películas, {data.perfil.generos_peliculas.slice(0, 3).join(', ').toLowerCase()}.
+				{#if data.generadoEn}· Actualizado el {new Date(data.generadoEn).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}{/if}
+			</p>
+		{/if}
+	</section>
+	{#each data.recomendadas as c (c.id)}
+		<Carrusel {c} />
+	{/each}
 {/if}
 
 {#each data.secciones as c (c.id)}
@@ -92,6 +110,9 @@
 	.dest.principal .dest-titulo { font-size: 22px; }
 	.dest-meta { font-size: 12px; color: #ffffffc9; }
 	.activas h2 { font-size: 17px; margin: 16px 0 10px; }
+	.para-ti { margin-top: 22px; }
+	.para-ti h2 { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+	.para-ti .resumen { font-size: 12.5px; margin: 0; }
 	.lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 	.activa { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: var(--radio); background: var(--superficie); }
 	.info { flex: 1; min-width: 0; display: grid; gap: 8px; }

@@ -34,6 +34,8 @@ Ejemplo típico de anime: una serie que TMDB tiene como **una** temporada de 60 
 | Ruta | Respuesta |
 |---|---|
 | `GET /catalogo/novedades` | `[{"id", "titulo", "items": [ResultadoBusqueda]}]` (tendencias, cines, series en emisión, próximamente, populares) |
+| `GET /catalogo/recomendaciones` | `{"generado_en", "perfil", "secciones": [Seccion]}`: estanterías personalizadas desde la biblioteca (sección «Recomendaciones»). Sin cálculo aún: secciones vacías |
+| `POST /catalogo/recomendaciones/refrescar` `[A]` | Encola `catalogo.recomendaciones` sin esperar al ciclo semanal |
 | `GET /catalogo/buscar?q=&tipo=&anio=&limite=20` | `{"items": [ResultadoBusqueda], "total", "limite", "desplazamiento"}` |
 | `GET /catalogo/tendencias?tipo=&ventana=day\|week&pagina=1` | `Pagina` |
 | `GET /catalogo/listados` | claves: `cines`, `proximamente`, `peliculas_populares`, `series_en_emision`, `series_hoy`, `series_populares` |
@@ -47,7 +49,7 @@ Ejemplo típico de anime: una serie que TMDB tiene como **una** temporada de 60 
 Estados (`estado`): `no_disponible`, `vigilado` (se sigue, nadie lo ha pedido), `pedido` (petición activa), `descargando`, `parcial`, `disponible`.
 | `GET /catalogo/parsear?nombre=` | `ReleaseInfo` (depuración) |
 
-`ResultadoBusqueda`: `tmdb_id, tipo, titulo, titulo_original, anio, sinopsis, poster, fondo, popularidad, nota, anime, en_biblioteca, obra_id, estado, puntuacion, coincide_con`.
+`ResultadoBusqueda`: `tmdb_id, tipo, titulo, titulo_original, anio, sinopsis, poster, fondo, popularidad, nota, anime, en_biblioteca, obra_id, estado, puntuacion, coincide_con, motivo` (`motivo` solo en recomendaciones: por qué se sugiere).
 `estado`: `no_disponible | pedido | descargando | parcial | disponible` (parcial y disponible cuentan episodios emitidos y vigilados con fichero). `anime` = animación + japonés.
 `Pagina`: `items, pagina, total_paginas, total` (TMDB pagina de 20 en 20).
 Imágenes: URL completa de `image.tmdb.org` (`w500` pósters, `w1280` fondos, `w300` episodios).
@@ -55,6 +57,16 @@ Imágenes: URL completa de `image.tmdb.org` (`w500` pósters, `w1280` fondos, `w
 ## Trabajo de cola
 
 `catalogo.actualizar_obra` `{"obra_id"}`: refresca ficha y alias (los manuales se conservan), crea o actualiza temporadas y episodios sin tocar `vigilada`/`vigilado`, rellena `numero_absoluto` (según `orden_episodios`: `emision`, `absoluto` o `grupo:<id>`) y recalcula el mapa de temporadas si no es manual. Temporada 0 (especiales) nace no vigilada.
+
+## Recomendaciones (portada «Para ti»)
+
+El trabajo periódico semanal `catalogo.recomendaciones` destila la biblioteca en un perfil de gustos y monta estanterías, guardados como instantánea en `sistema.ajuste` (`recomendaciones.v1`); la portada los lee con `GET /catalogo/recomendaciones`, que refresca el estado al leer y retira lo que ya está en la biblioteca.
+
+- **Perfil**: géneros TMDB por tipo ponderados por presencia (en series pesa lo que hay en disco: log de episodios; lo visto en Plex en 120 días multiplica ×2,5), décadas, idiomas, peso del anime y nota media. Las obras semilla son las series/películas con más peso.
+- **Estanterías** (series primero): `rec_porque` («Porque tienes X», la semilla de serie más fuerte), `rec_series` (afines a las demás semillas de serie), `rec_anime` (afines a su anime + discover de anime bien valorado + recomendaciones de AniList resueltas a TMDB por título exacto), `rec_super` (discover por sus géneros con ≥1200 votos y nota ≥7: superproducciones) y `rec_peliculas`.
+- **Puntuación**: 60 % afinidad de géneros con el perfil + 30 % nota + 10 % popularidad, con puertas (nota ≥6 y ≥25 votos; superproducciones ≥7 y ≥1200) y suma por aparecer en varias semillas. Todo lo que ya es obra (biblioteca o petición) queda excluido, y una obra solo sale en la primera estantería que la reclama.
+- **Fuentes**: solo las ya integradas (TMDB, AniList, historial de Plex si está configurado). Sin claves nuevas ni servicios de pago.
+- Cada tarjeta lleva `motivo` y botón de pedir en un clic (flujo de peticiones; en series pide la serie completa).
 
 ## Uso desde el código
 

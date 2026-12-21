@@ -46,6 +46,13 @@ _CONSULTA_BUSCAR = (
 
 _CONSULTA_ID = "query ($id: Int) { Media(id: $id, type: ANIME) {" + _CAMPOS + "} }"
 
+_CONSULTA_RECOMENDACIONES = (
+    "query ($id: Int) { Media(id: $id, type: ANIME) {"
+    " recommendations(perPage: 25, sort: RATING_DESC) { nodes { rating"
+    " mediaRecommendation { id format meanScore genres startDate { year }"
+    " title { romaji english native } synonyms } } } } }"
+)
+
 
 class ErrorAniList(ErrorServicioExterno):
     pass
@@ -140,6 +147,22 @@ class ClienteAniList:
         datos = await self._post(_CONSULTA_BUSCAR, {"search": titulo, "type": "ANIME"})
         res = ((datos.get("Page") or {}).get("media")) or []
         self.cache.set(clave, res, TTL_LISTADO)
+        return res
+
+    async def recomendaciones(self, anilist_id: int) -> list[dict]:
+        """«Si te gustó esta, prueba…» según los usuarios de AniList.
+        Devuelve los media recomendados (con rating de la recomendación)."""
+        clave = f"recs:{anilist_id}"
+        if (c := self.cache.get(clave)) is not None:
+            return c
+        datos = await self._post(_CONSULTA_RECOMENDACIONES, {"id": anilist_id})
+        nodos = ((datos.get("Media") or {}).get("recommendations") or {}).get("nodes") or []
+        res = []
+        for n in nodos:
+            media = n.get("mediaRecommendation")
+            if media:
+                res.append({**media, "_rating": n.get("rating") or 0})
+        self.cache.set(clave, res, TTL_FICHA)
         return res
 
 
