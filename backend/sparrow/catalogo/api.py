@@ -26,6 +26,7 @@ from .modelos import Alias, GrupoEpisodios, IdsExternos, Pagina, ResultadoBusque
 from .numeracion import MapaTemporadas
 from .parser import ReleaseInfo, parsear_release
 from .recomendaciones import CLAVE_AJUSTE as CLAVE_RECOMENDACIONES
+from .recomendaciones import aplicar_cruces
 from .repositorio import RepositorioAliasPG
 from .servicio import LISTADOS, Catalogo
 from .tmdb import NoEncontrado
@@ -164,8 +165,10 @@ async def recomendaciones(
 ):
     """Estanterías personalizadas de la portada, calculadas por el trabajo
     semanal `catalogo.recomendaciones` desde la propia biblioteca. El
-    estado se refresca al leer: lo que ya tienes (o ya sigues) sale de la
-    lista y lo pedido se muestra como tal."""
+    estado se refresca al leer: lo que ya tienes completo sale de la
+    lista, lo parcial se queda como completable y otra edición de algo
+    tuyo se queda con el aviso de la que tienes (cruce por id y, para las
+    ediciones con otro id de TMDB, también por título)."""
     valor = await ajustes_app.leer(s, CLAVE_RECOMENDACIONES)
     if not valor:
         return RespuestaRecomendaciones()
@@ -173,7 +176,8 @@ async def recomendaciones(
     for sec in valor.get("secciones", []):
         items = [ResultadoBusqueda.model_validate(i) for i in sec.get("items", [])]
         items = await _con_estado(s, items)
-        items = [i for i in items if i.estado not in ("disponible", "parcial", "vigilado")]
+        items = await aplicar_cruces(s, items)
+        items = [i for i in items if i.estado not in ("disponible", "vigilado")]
         if items:
             secciones.append(Seccion(id=sec["id"], titulo=sec["titulo"], items=items, fija=True))
     return RespuestaRecomendaciones(

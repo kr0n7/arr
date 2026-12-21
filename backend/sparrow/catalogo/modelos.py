@@ -122,6 +122,12 @@ class ResultadoBusqueda(BaseModel):
     puntuacion: float = 0.0  # relevancia calculada por la búsqueda
     coincide_con: str | None = None  # alias que ha dado la coincidencia
     motivo: str | None = None  # por qué se recomienda (solo secciones de recomendaciones)
+    # Cruce por título con la biblioteca (recomendaciones): TMDB da un id
+    # distinto a cada edición, así que una obra puede casar por título con
+    # otra edición suya aunque el tmdb_id no coincida.
+    otra_edicion_anio: int | None = None  # ya tienes otra edición, la de este año
+    completar_tmdb_id: int | None = None  # «parcial» casada por título: la obra tuya a completar
+    faltan_temporadas: list[int] = Field(default_factory=list)  # temporadas con emitidos sin fichero
 
 
 class Pagina(BaseModel):

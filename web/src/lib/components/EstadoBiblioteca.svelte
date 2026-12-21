@@ -19,7 +19,7 @@
 				? 'En emisión · al día'
 				: 'Completa'
 			: estado === 'parcial' && faltan > 0
-				? `Parcial · faltan ${faltan}`
+				? `Parcial · te faltan ${faltan} episodio${faltan === 1 ? '' : 's'}`
 				: ETIQUETA_BIBLIOTECA[estado]
 	);
 </script>

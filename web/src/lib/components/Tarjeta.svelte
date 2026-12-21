@@ -1,24 +1,31 @@
 <script lang="ts">
 	import type { ItemCatalogo } from '#lib/api/tipos.ts';
+	import type { NuevaPeticion } from '#lib/api/tipos.ts';
 	import { api } from '#lib/api/index.ts';
 	import Poster from './Poster.svelte';
+	import Chip from './Chip.svelte';
 	import { fechaCorta, imagen } from '#lib/formato.ts';
 	import EstadoBiblioteca from './EstadoBiblioteca.svelte';
 	let { t, pedible = false }: { t: ItemCatalogo; pedible?: boolean } = $props();
 
 	// Pedir en un clic (solo en las estanterías de recomendaciones): usa el
 	// flujo de peticiones de siempre; en series pide la serie completa,
-	// para temporadas sueltas está la ficha.
+	// para temporadas sueltas está la ficha. Si la tarjeta es una serie
+	// suya a medias (parcial), el botón es «Completar» y pide solo las
+	// temporadas que faltan de su obra (que puede ser otra edición).
 	let pidiendo = $state(false);
 	let pedida = $state(false);
 	let fallo = $state('');
+	const completable = $derived(
+		pedible && t.estado === 'parcial' && !!t.faltan_temporadas?.length
+	);
 
-	async function pedir() {
+	async function enviar(peticion: NuevaPeticion) {
 		if (pidiendo || pedida) return;
 		pidiendo = true;
 		fallo = '';
 		try {
-			await api.pedir({ tmdb_id: t.tmdb_id, tipo: t.tipo });
+			await api.pedir(peticion);
 			pedida = true;
 		} catch (e) {
 			fallo = (e as Error).message;
@@ -26,13 +33,27 @@
 			pidiendo = false;
 		}
 	}
+
+	const pedir = () => enviar({ tmdb_id: t.tmdb_id, tipo: t.tipo });
+	const completar = () =>
+		enviar({
+			tmdb_id: t.completar_tmdb_id ?? t.tmdb_id,
+			tipo: t.tipo,
+			temporadas: t.faltan_temporadas
+		});
 </script>
 
 <div class="tarjeta">
 	<a class="enlace" href="/titulo/{t.tipo}/{t.tmdb_id}">
 		<div class="img">
 			<Poster src={imagen(t.poster)} titulo={t.titulo} id={t.tmdb_id} />
-			<div class="estado"><EstadoBiblioteca estado={t.estado} esSerie={t.tipo === 'serie'} enEmision={!!t.en_emision} faltan={t.faltan_emitidos ?? 0} /></div>
+			<div class="estado">
+				{#if t.otra_edicion_anio}
+					<Chip texto={`Tienes la de ${t.otra_edicion_anio}`} tipo="neutro" />
+				{:else}
+					<EstadoBiblioteca estado={t.estado} esSerie={t.tipo === 'serie'} enEmision={!!t.en_emision} faltan={t.faltan_emitidos ?? 0} />
+				{/if}
+			</div>
 		</div>
 		<div class="titulo">{t.titulo}</div>
 		<div class="meta tenue">{t.anio ?? ''} · {t.tipo === 'pelicula' ? 'Película' : 'Serie'}{t.nota ? ` · ★ ${t.nota.toFixed(1)}` : ''}</div>
@@ -40,7 +61,12 @@
 		{#if t.coincide_con && t.coincide_con !== t.titulo}<div class="meta tenue alias">«{t.coincide_con}»</div>{/if}
 	</a>
 	{#if t.motivo}<div class="meta tenue motivo">{t.motivo}</div>{/if}
-	{#if pedible && t.estado === 'no_disponible'}
+	{#if completable}
+		<button class="pedir" onclick={completar} disabled={pidiendo || pedida}>
+			{pedida ? '✓ Pedida' : pidiendo ? 'Pidiendo…' : 'Completar'}
+		</button>
+		{#if fallo}<div class="meta error">{fallo}</div>{/if}
+	{:else if pedible && t.estado === 'no_disponible'}
 		<button class="pedir" onclick={pedir} disabled={pidiendo || pedida}>
 			{pedida ? '✓ Pedida' : pidiendo ? 'Pidiendo…' : '＋ Pedir'}
 		</button>

@@ -76,6 +76,10 @@ export interface ItemCatalogo {
 	faltan_emitidos?: number;
 	proximo_episodio_fecha?: string | null;
 	motivo?: string | null; // por qué se recomienda (solo en recomendaciones)
+	// Cruce por título (recomendaciones): otra edición suya o parcial a completar.
+	otra_edicion_anio?: number | null; // ya tienes otra edición, la de este año
+	completar_tmdb_id?: number | null; // parcial por otra edición: id de tu obra a completar
+	faltan_temporadas?: number[]; // temporadas con episodios emitidos sin fichero
 }
 
 /** Página de un listado del catálogo (forma de catalogo.Pagina del backend). */

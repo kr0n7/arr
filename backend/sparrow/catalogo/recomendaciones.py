@@ -8,7 +8,11 @@ TMDB lo afín a esas semillas (recommendations + similar), lo que AniList
 recomienda para su anime y un discover de superproducciones con sus
 géneros, puntúa cada candidato contra el perfil y monta las estanterías
 de la portada. Todo lo que ya es obra (biblioteca o petición) queda
-fuera. El resultado se guarda en sistema.ajuste («recomendaciones.v1»)
+fuera, con dos matices: la serie a medias se queda como parcial
+completable, y otra edición de algo que ya tiene se queda avisando de
+la suya (el cruce es por id y también por título, porque TMDB da un id
+distinto a cada edición). El resultado se guarda en sistema.ajuste
+(«recomendaciones.v1»)
 y la portada lo lee de ahí: el trabajo semanal `catalogo.recomendaciones`
 lo refresca y hay un refresco manual desde la API.
 
@@ -36,6 +40,7 @@ from sparrow.models import catalogo as m
 from sparrow.secretos import secreto
 
 from . import dependencias
+from .estado import estados
 from .modelos import ResultadoBusqueda, TipoObra
 from .normalizar import normalizar
 from .servicio import Catalogo, resumen_desde_tmdb
@@ -227,9 +232,155 @@ def _candidato(item: dict, tipo: TipoObra, motivo: str) -> Candidato:
                      votos=item.get("vote_count") or 0, motivo=motivo)
 
 
+# --- Cruce por título ---------------------------------------------------------
+#
+# TMDB trata cada remake o reinicio como una obra distinta, con su propio
+# id: la exclusión por (tipo, tmdb_id) no ve que «Las Tortugas Ninja» de
+# 2012 es otra edición de la de 1987 que ya está en la biblioteca. Este
+# segundo cruce casa por título normalizado (título, título original y la
+# tabla de alias) dentro del mismo tipo y decide: excluir lo que ya está
+# resuelto en la misma edición, avisar de la edición que sí tiene, o
+# marcar como parcial completable lo que está a medias.
+
+@dataclass
+class ObraEnBiblioteca:
+    """Una obra suya con su estado, para cruzar candidatos por título."""
+    obra_id: int
+    tipo: TipoObra
+    tmdb_id: int
+    titulo: str
+    titulo_original: str | None = None
+    anio: int | None = None
+    estado: str = "no_disponible"
+    faltan_emitidos: int = 0
+    faltan_temporadas: list[int] = field(default_factory=list)
+    en_emision: bool = False
+
+
+async def _biblioteca_detalle(s: AsyncSession) -> tuple[dict[tuple[TipoObra, int], ObraEnBiblioteca],
+                                                        dict[tuple[TipoObra, str], list[ObraEnBiblioteca]]]:
+    """Todas las obras con su estado, indexadas por id y por título
+    normalizado (título, título original y alias guardados)."""
+    filas = (await s.execute(select(m.Obra))).scalars().all()
+    est = await estados(s, [(TipoObra(f.tipo), f.tmdb_id) for f in filas], por_temporada=True)
+    por_id: dict[tuple[TipoObra, int], ObraEnBiblioteca] = {}
+    for f in filas:
+        e = est.get((TipoObra(f.tipo), f.tmdb_id))
+        por_id[(TipoObra(f.tipo), f.tmdb_id)] = ObraEnBiblioteca(
+            obra_id=f.id, tipo=TipoObra(f.tipo), tmdb_id=f.tmdb_id, titulo=f.titulo,
+            titulo_original=f.titulo_original, anio=f.anio,
+            estado=e.estado if e else "no_disponible",
+            faltan_emitidos=e.faltan_emitidos if e else 0,
+            faltan_temporadas=sorted(n for n, v in (e.faltan_por_temporada or {}).items() if v > 0) if e else [],
+            en_emision=e.en_emision if e else False)
+    indice: dict[tuple[TipoObra, str], list[ObraEnBiblioteca]] = {}
+
+    def agrega(obra: ObraEnBiblioteca, clave: str | None) -> None:
+        if clave:
+            lista = indice.setdefault((obra.tipo, clave), [])
+            if all(o.obra_id != obra.obra_id for o in lista):
+                lista.append(obra)
+
+    for obra in por_id.values():
+        agrega(obra, normalizar(obra.titulo))
+        agrega(obra, normalizar(obra.titulo_original) if obra.titulo_original else None)
+    por_obra_id = {o.obra_id: o for o in por_id.values()}
+    for obra_id, normalizado in (await s.execute(select(m.Alias.obra_id, m.Alias.titulo_normalizado))).all():
+        if obra := por_obra_id.get(obra_id):
+            agrega(obra, normalizado)
+    return por_id, indice
+
+
+def _cruce_titulo(item: ResultadoBusqueda,
+                  indice: dict[tuple[TipoObra, str], list[ObraEnBiblioteca]]) -> ObraEnBiblioteca | None:
+    """La obra suya que casa por título con el candidato, si la hay.
+    Si el título casa con varias, manda la parcial (se puede completar);
+    luego la del mismo año; luego la primera."""
+    claves = {normalizar(item.titulo), normalizar(item.titulo_original)} - {""}
+    candidatas: list[ObraEnBiblioteca] = []
+    for clave in claves:
+        for obra in indice.get((item.tipo, clave), []):
+            if obra.tmdb_id != item.tmdb_id and all(o.obra_id != obra.obra_id for o in candidatas):
+                candidatas.append(obra)
+    if not candidatas:
+        return None
+    for obra in candidatas:
+        if obra.tipo == TipoObra.SERIE and obra.estado == "parcial":
+            return obra
+    for obra in candidatas:
+        if item.anio is not None and obra.anio == item.anio:
+            return obra
+    return candidatas[0]
+
+
+def accion_cruce(item: ResultadoBusqueda, obra: ObraEnBiblioteca) -> str:
+    """Qué hacer con un candidato que casa por título con una obra suya:
+    «parcial» si su obra está a medias (la tarjeta se queda, completable),
+    «distintivo» si es otra edición (se queda avisando de la que tiene) y
+    «excluir» si es la misma edición y ya está resuelta. El «parcial» de
+    estado.py también cubre ficheros sin casar con episodios, sin nada
+    que completar (faltan 0): eso cuenta como resuelta, no como a medias."""
+    if obra.tipo == TipoObra.SERIE and obra.estado == "parcial" and obra.faltan_emitidos > 0:
+        return "parcial"
+    if obra.anio is not None and item.anio is not None and obra.anio != item.anio:
+        return "distintivo"
+    return "excluir"
+
+
+def _anotar_parcial(item: ResultadoBusqueda, obra: ObraEnBiblioteca, *, su_id: bool) -> None:
+    """Marca el candidato como la obra suya a medias: estado parcial, lo
+    que falta y, si el id del candidato es el de otra edición, el id de
+    la obra suya para que «Completar» pida lo que falta de la buena."""
+    item.obra_id = obra.obra_id
+    item.en_biblioteca = True
+    item.estado = "parcial"
+    item.en_emision = obra.en_emision
+    item.faltan_emitidos = obra.faltan_emitidos
+    item.faltan_temporadas = list(obra.faltan_temporadas)
+    item.completar_tmdb_id = None if su_id else obra.tmdb_id
+
+
+async def aplicar_cruces(s: AsyncSession, items: list[ResultadoBusqueda]) -> list[ResultadoBusqueda]:
+    """Segundo cruce para la lectura de recomendaciones, sobre items ya
+    pasados por el estado por id: excluye lo que casa por título con la
+    misma edición ya resuelta, marca el parcial completable y anota la
+    otra edición que sí tiene. Así la lista se comporta igual aunque la
+    instantánea sea anterior al arreglo o la biblioteca haya cambiado."""
+    if not items:
+        return items
+    por_id, indice = await _biblioteca_detalle(s)
+    res: list[ResultadoBusqueda] = []
+    for item in items:
+        obra = por_id.get((item.tipo, item.tmdb_id))
+        if obra is not None:
+            if item.estado == "parcial" and obra.faltan_emitidos == 0:
+                continue  # «parcial» sin nada que completar: ya está en la biblioteca
+            item.otra_edicion_anio = None
+            item.completar_tmdb_id = None
+            if item.estado == "parcial":
+                item.faltan_temporadas = list(obra.faltan_temporadas)
+            res.append(item)
+            continue
+        obra = _cruce_titulo(item, indice)
+        if obra is None:
+            res.append(item)
+            continue
+        accion = accion_cruce(item, obra)
+        if accion == "excluir":
+            continue
+        if accion == "parcial":
+            _anotar_parcial(item, obra, su_id=False)
+        else:
+            item.otra_edicion_anio = obra.anio
+        res.append(item)
+    return res
+
+
 # --- Recogida (BD + TMDB + AniList + Plex) ------------------------------------
 
-async def _datos_biblioteca(s: AsyncSession, tmdb) -> tuple[list[DatosObra], set[tuple[TipoObra, int]], dict[int, str]]:
+async def _datos_biblioteca(s: AsyncSession, tmdb) -> tuple[list[DatosObra], set[tuple[TipoObra, int]], dict[int, str],
+                                                           dict[tuple[TipoObra, int], ObraEnBiblioteca],
+                                                           dict[tuple[TipoObra, str], list[ObraEnBiblioteca]]]:
     filas = (await s.execute(select(m.Obra))).scalars().all()
     ficheros = {r[0]: (r[1], r[2]) for r in (await s.execute(
         select(b.Fichero.obra_id, func.count(b.Fichero.id),
@@ -259,7 +410,8 @@ async def _datos_biblioteca(s: AsyncSession, tmdb) -> tuple[list[DatosObra], set
 
     datos = [d for d in await asyncio.gather(*(detalle(f) for f in filas)) if d is not None]
     excluidos = {(TipoObra(f.tipo), f.tmdb_id) for f in filas}
-    return datos, excluidos, nombres
+    por_id, indice = await _biblioteca_detalle(s)
+    return datos, excluidos, nombres, por_id, indice
 
 
 async def _vistas_plex(s: AsyncSession) -> tuple[set[str], list[str]]:
@@ -396,36 +548,60 @@ async def generar_recomendaciones(s: AsyncSession, cat: Catalogo) -> dict:
     """Calcula perfil y estanterías y los guarda en sistema.ajuste.
     Devuelve un resumen con los conteos por sección."""
     tmdb = cat.tmdb
-    datos, excluidos, nombres = await _datos_biblioteca(s, tmdb)
+    datos, excluidos, nombres, por_id, indice = await _datos_biblioteca(s, tmdb)
     vistas_claves, vistas_titulos = await _vistas_plex(s)
     perfil = construir_perfil(datos, vistas_claves)
     perfil.nombres_generos = nombres
     perfil.vistas_recientes = vistas_titulos
 
-    def fuera(cands: list[Candidato]) -> list[Candidato]:
-        return [c for c in cands if c.clave not in excluidos and vale(c)]
+    def filtrar(cands: list[Candidato], validar: bool = True) -> list[Candidato]:
+        """Fuera lo que ya es suyo: por id (salvo la serie a medias, que se
+        queda como parcial completable) y por título (misma edición
+        resuelta fuera; otra edición se queda con su distintivo)."""
+        res: list[Candidato] = []
+        for c in cands:
+            if validar and not vale(c):
+                continue
+            obra = por_id.get(c.clave)
+            if obra is not None:
+                if (obra.tipo == TipoObra.SERIE and obra.estado == "parcial"
+                        and obra.faltan_emitidos > 0):
+                    _anotar_parcial(c.item, obra, su_id=True)
+                    res.append(c)
+                continue
+            obra = _cruce_titulo(c.item, indice)
+            if obra is not None:
+                accion = accion_cruce(c.item, obra)
+                if accion == "excluir":
+                    continue
+                if accion == "parcial":
+                    _anotar_parcial(c.item, obra, su_id=False)
+                else:
+                    c.item.otra_edicion_anio = obra.anio
+            res.append(c)
+        return res
 
     brutas: list[tuple[str, str, list[Candidato]]] = []
     if perfil.semillas_series:
         principal = perfil.semillas_series[0]
         brutas.append(("rec_porque", f"Porque tienes {principal.titulo}",
-                       ordenar(fuera(await _afines(tmdb, principal)), perfil)[:12]))
+                       ordenar(filtrar(await _afines(tmdb, principal)), perfil)[:12]))
         brutas.append(("rec_series", "Series en tu línea",
-                       ordenar(fuera(await _de_semillas(tmdb, perfil.semillas_series[1:7] or perfil.semillas_series[:1])),
+                       ordenar(filtrar(await _de_semillas(tmdb, perfil.semillas_series[1:7] or perfil.semillas_series[:1])),
                                perfil)[:LIMITE_SECCION]))
     if perfil.semillas_anime or perfil.anime_series:
         anime: dict[tuple[TipoObra, int], Candidato] = {}
-        fusionar(anime, fuera(await _de_semillas(tmdb, perfil.semillas_anime[:5])))
-        fusionar(anime, fuera(await _anime_descubrir(tmdb)))
-        fusionar(anime, [c for c in await _anime_anilist(cat, perfil.semillas_anime) if c.clave not in excluidos])
+        fusionar(anime, filtrar(await _de_semillas(tmdb, perfil.semillas_anime[:5])))
+        fusionar(anime, filtrar(await _anime_descubrir(tmdb)))
+        fusionar(anime, filtrar(await _anime_anilist(cat, perfil.semillas_anime), validar=False))
         brutas.append(("rec_anime", "Anime en tu línea",
                        ordenar(list(anime.values()), perfil, series_primero=True)[:LIMITE_SECCION]))
     brutas.append(("rec_super", "Superproducciones que te encajan",
-                   ordenar(fuera(await _superproducciones(tmdb, perfil)), perfil,
+                   ordenar(filtrar(await _superproducciones(tmdb, perfil)), perfil,
                            series_primero=True)[:LIMITE_SECCION]))
     if perfil.semillas_peliculas:
         brutas.append(("rec_peliculas", "Películas en tu línea",
-                       ordenar(fuera(await _de_semillas(tmdb, perfil.semillas_peliculas[:6])),
+                       ordenar(filtrar(await _de_semillas(tmdb, perfil.semillas_peliculas[:6])),
                                perfil)[:LIMITE_SECCION]))
 
     secciones = [
