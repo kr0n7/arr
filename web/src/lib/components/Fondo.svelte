@@ -18,5 +18,5 @@
 			var(--fondo);
 	}
 	img { width: 100%; height: 100%; object-fit: cover; filter: blur(18px) saturate(1.2); transform: scale(1.15); opacity: .55; }
-	.velo { position: absolute; inset: 0; background: linear-gradient(180deg, #0b0d1240 0%, #0b0d12c0 60%, var(--fondo) 100%); }
+	.velo { position: absolute; inset: 0; background: linear-gradient(180deg, var(--velo-1) 0%, var(--velo-2) 60%, var(--fondo) 100%); }
 </style>

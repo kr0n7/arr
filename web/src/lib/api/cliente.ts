@@ -1,7 +1,7 @@
 import type {
-	Ajuste, ClienteDescarga, NuevoClienteDescarga, PruebaCliente, TipoCliente,
-	Descarga, EpisodioFicha, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, Peticion,
-	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Yo
+	Ajuste, AvisoPrueba, ClienteDescarga, NuevoClienteDescarga, PruebaCliente, ProveedorSubtitulos, TipoCliente,
+	Descarga, EpisodioFicha, ErrorApi, Evento, Ficha, Indexador, NuevaPeticion, NuevoIndexador, Paginado, PaginaCatalogo, Peticion,
+	PresupuestoIn, PresupuestoUso, TipoIndexador, Seccion, TipoObra, Token, TokenCreado, Ambito, ItemCatalogo, Trabajo, Yo
 } from './tipos.ts';
 
 export class ApiError extends Error {
@@ -24,9 +24,13 @@ export interface Api {
 	revocarToken(id: number): Promise<void>;
 	// catálogo (PROVISIONAL)
 	novedades(): Promise<Seccion[]>;
+	/** Página siguiente de una sección de novedades (para «Ver más»). */
+	masDeSeccion(clave: string, pagina: number): Promise<PaginaCatalogo>;
 	buscar(q: string, tipo?: TipoObra): Promise<Paginado<ItemCatalogo>>;
 	ficha(tipo: TipoObra, tmdbId: number): Promise<Ficha>;
 	episodios(tmdbId: number, temporada: number): Promise<EpisodioFicha[]>;
+	// trabajos del sistema (cola)
+	trabajos(filtro?: { estado?: string }): Promise<Paginado<Trabajo>>;
 	// peticiones
 	peticiones(filtro?: { estado?: string }): Promise<Paginado<Peticion>>;
 	peticion(id: number): Promise<Peticion>;
@@ -55,6 +59,9 @@ export interface Api {
 	ajustes(): Promise<Ajuste[]>;
 	ajuste(clave: string): Promise<Ajuste & { defecto: boolean }>;
 	ponerAjuste(clave: string, valor: unknown): Promise<Ajuste>;
+	// fuentes de subtítulos y avisos a Home Assistant (admin)
+	subtitulos(): Promise<ProveedorSubtitulos[]>;
+	probarAviso(): Promise<AvisoPrueba>;
 }
 
 const qs = (o: Record<string, unknown>) => {
@@ -102,6 +109,11 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 		revocarToken: (id) => req('DELETE', `/tokens/${id}`),
 
 		novedades: () => get('/catalogo/novedades'),
+		masDeSeccion: (clave, pagina) =>
+			clave === 'tendencias'
+				? get(`/catalogo/tendencias${qs({ pagina, ventana: 'week' })}`)
+				: get(`/catalogo/listados/${encodeURIComponent(clave)}${qs({ pagina })}`),
+		trabajos: (f = {}) => get(`/trabajos${qs({ ...f, limite: 100 })}`),
 		buscar: (q, tipo) => get(`/catalogo/buscar${qs({ q, tipo })}`),
 		ficha: (tipo, id) => get(`/catalogo/${tipo}/${id}`),
 		episodios: (id, temporada) => get(`/catalogo/serie/${id}/episodios${qs({ temporada })}`),
@@ -135,6 +147,8 @@ export function crearApiHttp(base = '/api/v1', token?: string): Api {
 
 		ajustes: () => get('/sistema/ajustes'),
 		ajuste: (clave) => get(`/sistema/ajustes/${encodeURIComponent(clave)}`),
-		ponerAjuste: (clave, valor) => req('PUT', `/sistema/ajustes/${encodeURIComponent(clave)}`, { valor })
+		ponerAjuste: (clave, valor) => req('PUT', `/sistema/ajustes/${encodeURIComponent(clave)}`, { valor }),
+		subtitulos: () => get('/sistema/subtitulos'),
+		probarAviso: () => req('POST', '/sistema/avisos/probar')
 	};
 }

@@ -24,7 +24,12 @@ DEFECTOS: dict[str, Any] = {
     #  "rutas": {"local": "/media", "remota": "/data"}}  (Plex ve /data donde Sparrow ve /media)
     "plex": None,
     # YIFY no existe en subliminal 2.8; subtitulamos cubre series en castellano.
-    "subtitulos.proveedores": ["opensubtitlescom", "subtitulamos", "gestdown", "podnapisi"],
+    # Podnapisi queda fuera: su dominio dejó de resolver (fuera de servicio).
+    "subtitulos.proveedores": ["opensubtitlescom", "subtitulamos", "gestdown"],
+    # Avisos al móvil vía Home Assistant cuando una petición se completa.
+    # La URL es la de HA tal como se ve desde dentro del contenedor.
+    "avisos.ha_activo": True,
+    "avisos.ha_url": "http://192.168.1.100:8123",
     "decision.duracion_defecto_min": {"pelicula": 120, "episodio": 45},
 }
 

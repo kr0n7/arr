@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { api, type Descarga, type EpisodioFicha, type EpisodioRef, type EstadoBiblioteca as Estado, type Evento, type Peticion, type TemporadaFicha } from '#lib/api/index.ts';
-	import { PETICION_ACTIVA, bytes, duracion, haceCuanto, imagen } from '#lib/formato.ts';
+	import { PETICION_ACTIVA, bytes, duracion, fechaCorta, haceCuanto, imagen } from '#lib/formato.ts';
 	import Fondo from '#lib/components/Fondo.svelte';
 	import Poster from '#lib/components/Poster.svelte';
 	import EstadoBiblioteca from '#lib/components/EstadoBiblioteca.svelte';
@@ -187,7 +187,8 @@
 					{#if f.en_emision}<span class="emision">En emisión</span>{/if}
 				</div>
 				<div class="generos">{f.generos.join(' · ')}{f.anime ? ' · Anime' : ''}</div>
-				<EstadoBiblioteca estado={f.estado} />
+				<EstadoBiblioteca estado={f.estado} esSerie={f.tipo === 'serie'} enEmision={f.en_emision} faltan={f.faltan_emitidos ?? 0} />
+				{#if f.en_emision && f.proximo_episodio_fecha}<div class="tenue pequeno">Próximo episodio el {fechaCorta(f.proximo_episodio_fecha)}</div>{/if}
 			</div>
 		</div>
 	</div>
@@ -248,7 +249,7 @@
 								<span class="tenue pequeno">{t.episodios} ep.</span>
 								<svg class:girada={abierta} viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6" /></svg>
 							</button>
-							<EstadoBiblioteca estado={t.estado} />
+							<EstadoBiblioteca estado={t.estado} esSerie enEmision={f.en_emision} faltan={t.faltan_emitidos ?? 0} />
 						</div>
 						{#if abierta}
 							<div class="episodios">
@@ -305,7 +306,7 @@
 	.generos { font-size: 13px; color: var(--tenue); }
 	.principal { display: grid; gap: 22px; max-width: 760px; }
 	h2 { font-size: 16px; margin-bottom: 10px; }
-	.sinopsis { margin: 0; color: #cfd3dd; }
+	.sinopsis { margin: 0; color: var(--texto-suave); }
 	.pequeno { font-size: 12.5px; }
 	.fila { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 	.fila h2 { margin: 0; }

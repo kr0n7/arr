@@ -47,6 +47,10 @@ class TemporadaFicha(BaseModel):
     episodios: int = 0
     fecha_emision: date | None = None
     estado: str = "no_disponible"
+    # Detalle del estado: emitidos que se siguen y no tienen fichero, y fecha
+    # del siguiente episodio futuro de la temporada (si se conoce).
+    faltan_emitidos: int = 0
+    proximo_episodio: date | None = None
     tmdb_temporadas: list[int] = Field(default_factory=list)  # temporadas TMDB que cubre
     lista: list[EpisodioFicha] = Field(default_factory=list)  # vacía = pedir con /episodios
 
@@ -90,6 +94,18 @@ def estado_temporada(eps: list[EpisodioFicha]) -> str:
     return "no_disponible"
 
 
+def detalle_temporada(eps: list[EpisodioFicha]) -> tuple[int, date | None]:
+    """(faltan_emitidos, proximo_episodio) de una temporada desde sus episodios.
+    Cuentan los emitidos que se siguen (con algún estado distinto de
+    no_disponible); si no se sigue ninguno, cuentan todos los emitidos."""
+    hoy = date.today()
+    emitidos = [e for e in eps if e.fecha_emision is not None and e.fecha_emision <= hoy]
+    seguidos = [e for e in emitidos if e.estado != "no_disponible"] or emitidos
+    faltan = sum(1 for e in seguidos if e.estado != "disponible")
+    futuros = [e.fecha_emision for e in eps if e.fecha_emision is not None and e.fecha_emision > hoy]
+    return faltan, (min(futuros) if futuros else None)
+
+
 def agrupar(eps: list[EpisodioFicha], nombres: dict[int, str | None] | None = None,
             con_lista: bool = True) -> list[TemporadaFicha]:
     por: dict[int, list[EpisodioFicha]] = {}
@@ -99,9 +115,11 @@ def agrupar(eps: list[EpisodioFicha], nombres: dict[int, str | None] | None = No
     for numero in sorted(por, key=lambda n: (n == 0, n)):
         lista = por[numero]
         fechas = [e.fecha_emision for e in lista if e.fecha_emision]
+        faltan, proximo = detalle_temporada(lista)
         res.append(TemporadaFicha(
             numero=numero, nombre=(nombres or {}).get(numero) or ("Especiales" if numero == 0 else f"Temporada {numero}"),
             episodios=len(lista), fecha_emision=min(fechas) if fechas else None, estado=estado_temporada(lista),
+            faltan_emitidos=faltan, proximo_episodio=proximo,
             tmdb_temporadas=sorted({e.tmdb_temporada for e in lista}), lista=lista if con_lista else []))
     return res
 

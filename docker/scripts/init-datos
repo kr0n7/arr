@@ -25,9 +25,10 @@ mkdir -p "$DATOS" /run/postgresql
 chown postgres:postgres /run/postgresql
 chmod 2775 /run/postgresql
 # Cookies de sesión de los indexadores (las escribe el worker como sparrow)
-mkdir -p "$DATOS/sesiones" "$DATOS/importacion"
-chown -R sparrow:"$GRUPO" "$DATOS/sesiones" "$DATOS/importacion"
-chmod 700 "$DATOS/sesiones" "$DATOS/importacion"
+# y la caché dbm de subliminal (subtítulos; /data no es escribible en su raíz).
+mkdir -p "$DATOS/sesiones" "$DATOS/importacion" "$DATOS/subliminal"
+chown -R sparrow:"$GRUPO" "$DATOS/sesiones" "$DATOS/importacion" "$DATOS/subliminal"
+chmod 700 "$DATOS/sesiones" "$DATOS/importacion" "$DATOS/subliminal"
 if [ "${SPARROW_PG_INTERNO:-1}" != "1" ]; then
   echo "[init-datos] Postgres externo (SPARROW_PG_INTERNO=0), no se inicializa"
   exit 0

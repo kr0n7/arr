@@ -162,10 +162,14 @@ function estadoBiblioteca(s: Semilla): EstadoBiblioteca {
 }
 
 function item(s: Semilla): ItemCatalogo {
+	const est = estadoBiblioteca(s);
 	return {
 		tmdb_id: s.tmdb_id, tipo: s.tipo, titulo: s.titulo, titulo_original: s.titulo_original, anio: s.anio,
 		poster: null, fondo: null, nota: s.nota, obra_id: s.estado !== 'no_disponible' || ultimaDe(s.tipo, s.tmdb_id) ? s.tmdb_id : null,
-		estado: estadoBiblioteca(s), anime: !!s.anime
+		estado: est, anime: !!s.anime,
+		en_emision: !!s.en_emision,
+		faltan_emitidos: est === 'parcial' ? 2 : 0,
+		proximo_episodio_fecha: s.en_emision ? new Date(Date.now() + 6 * 86400_000).toISOString().slice(0, 10) : null
 	};
 }
 
@@ -194,8 +198,18 @@ const clientesDescarga: ClienteDescarga[] = [
 		ajustes: { carpeta: '/downloads', categorias: { pelicula: { carpeta: '/downloads/peliculas', etiqueta: 'peliculas' }, serie: { carpeta: '/downloads/series', etiqueta: 'series' } }, mapeo_rutas: { remota: '/downloads', local: '/media/downloads' } } }
 ];
 const ajustesMock: Record<string, unknown> = {
-	'importacion.raices': { pelicula: '/media/peliculas', serie: '/media/series', anime_serie: '/media/anime' }
+	'importacion.raices': { pelicula: '/media/peliculas', serie: '/media/series', anime_serie: '/media/anime' },
+	'subtitulos.proveedores': ['opensubtitlescom', 'subtitulamos', 'gestdown'],
+	'avisos.ha_activo': true,
+	'avisos.ha_url': 'http://192.168.1.100:8123'
 };
+
+const PROVEEDORES_SUBS = [
+	{ id: 'opensubtitlescom', nombre: 'OpenSubtitles.com', descripcion: 'La fuente más amplia, para películas y series. Necesita una cuenta (gratuita) guardada en el fichero de secretos del contenedor.', requiere_cuenta: true, credenciales_configuradas: false, limite_diario: 20 },
+	{ id: 'subtitulamos', nombre: 'Subtitulamos', descripcion: 'Series en castellano. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null },
+	{ id: 'gestdown', nombre: 'Gestdown', descripcion: 'Series recientes a través de la API de Addic7ed. Sin cuenta.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null },
+	{ id: 'podnapisi', nombre: 'Podnapisi', descripcion: 'Base comunitaria amplia, películas y series. Sin cuenta. Fuera de servicio: su dominio dejó de resolver en 2026.', requiere_cuenta: false, credenciales_configuradas: null, limite_diario: null, fuera_de_servicio: true }
+];
 
 export const apiMock: Api & { marca: string } = {
 	marca: MARCA_MOCK,
@@ -228,6 +242,21 @@ export const apiMock: Api & { marca: string } = {
 	async novedades() {
 		actual(); await espera();
 		return secciones.map((c) => ({ ...c, items: semillas.filter((x) => x.secciones.includes(c.id)).map(item) }));
+	},
+	async masDeSeccion(clave, pagina) {
+		actual(); await espera();
+		// La demo no tiene más páginas que las de portada.
+		return { items: [], pagina, total_paginas: pagina, total: 0 };
+	},
+	async trabajos(f = {}) {
+		actual(); await espera(60);
+		const ahora = Date.now();
+		const lista = [
+			{ id: 5, tipo: 'catalogo.actualizar_obra', estado: 'hecho' as const, prioridad: 0, intentos: 1, max_intentos: 3, programado_para: iso(ahora - 32 * 60_000), creado: iso(ahora - 32 * 60_000), iniciado: iso(ahora - 32 * 60_000), terminado: iso(ahora - 31 * 60_000), error: null },
+			{ id: 4, tipo: 'peticiones.procesar', estado: 'fallido' as const, prioridad: 0, intentos: 3, max_intentos: 3, programado_para: iso(ahora - 95 * 60_000), creado: iso(ahora - 95 * 60_000), iniciado: iso(ahora - 90 * 60_000), terminado: iso(ahora - 88 * 60_000), error: 'Sin releases que cumplan el perfil de calidad.' },
+			{ id: 3, tipo: 'descargas.seguimiento', estado: 'hecho' as const, prioridad: 0, intentos: 1, max_intentos: 3, programado_para: iso(ahora - 3 * 3600_000), creado: iso(ahora - 3 * 3600_000), iniciado: iso(ahora - 3 * 3600_000), terminado: iso(ahora - 3 * 3600_000 + 40_000), error: null }
+		];
+		return pag(lista.filter((t) => !f.estado || t.estado === f.estado));
 	},
 	async buscar(q, tipo) {
 		actual(); await espera();
@@ -382,6 +411,18 @@ export const apiMock: Api & { marca: string } = {
 		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
 		ajustesMock[clave] = valor;
 		return { clave, valor };
+	},
+	async subtitulos() {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		const activos = ajustesMock['subtitulos.proveedores'] as string[];
+		return PROVEEDORES_SUBS.map((p) => ({ ...p, activo: activos.includes(p.id) }));
+	},
+	async probarAviso() {
+		if (actual().rol !== 'admin') throw new ApiError(403, 'sin_permiso', 'Solo admin');
+		await espera(300);
+		return ajustesMock['avisos.ha_activo']
+			? { ok: true, detalle: 'Home Assistant aceptó el aviso' }
+			: { ok: false, detalle: 'Los avisos están desactivados en los ajustes.' };
 	},
 	async presupuestos(id) {
 		actual();

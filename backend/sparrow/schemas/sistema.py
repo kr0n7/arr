@@ -32,6 +32,24 @@ class AjusteIn(BaseModel):
     valor: Any
 
 
+class ProveedorSubtitulosOut(BaseModel):
+    id: str
+    nombre: str
+    descripcion: str
+    activo: bool
+    requiere_cuenta: bool
+    # Solo para los que requieren cuenta: si hay credenciales en el fichero
+    # de secretos (nunca su valor). None = no aplica.
+    credenciales_configuradas: bool | None = None
+    limite_diario: int | None = None
+    fuera_de_servicio: bool = False
+
+
+class AvisoPruebaOut(BaseModel):
+    ok: bool
+    detalle: str
+
+
 class TrabajoOut(Modelo):
     id: int
     tipo: str

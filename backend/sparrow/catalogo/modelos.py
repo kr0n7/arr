@@ -39,6 +39,7 @@ class Alias(BaseModel):
 class IdsExternos(BaseModel):
     imdb: str | None = None
     tvdb: int | None = None
+    anilist: int | None = None  # solo anime: lo pone la resolución con AniList
 
 
 class Episodio(BaseModel):
@@ -114,6 +115,10 @@ class ResultadoBusqueda(BaseModel):
     en_biblioteca: bool = False
     obra_id: int | None = None
     estado: str = "no_disponible"  # no_disponible | pedido | descargando | parcial | disponible
+    # Detalle del estado (solo series en la biblioteca; ver catalogo/estado.py).
+    en_emision: bool = False
+    faltan_emitidos: int = 0
+    proximo_episodio_fecha: date | None = None
     puntuacion: float = 0.0  # relevancia calculada por la búsqueda
     coincide_con: str | None = None  # alias que ha dado la coincidencia
 

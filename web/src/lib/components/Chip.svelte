@@ -7,7 +7,7 @@
 <style>
 	.chip {
 		display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
-		background: #ffffff14; color: var(--texto); white-space: nowrap; backdrop-filter: blur(6px);
+		background: var(--chip-fondo); color: var(--texto); white-space: nowrap; backdrop-filter: blur(6px);
 	}
 	.ok { background: #34d39926; color: var(--ok); }
 	.aviso { background: #fbbf2426; color: var(--aviso); }

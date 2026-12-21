@@ -1,14 +1,21 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { PETICION_ACTIVA, bytes, duracion, haceCuanto, imagen } from '#lib/formato.ts';
+	import { PETICION_ACTIVA, bytes, duracion, fechaCorta, haceCuanto, imagen } from '#lib/formato.ts';
 	import Poster from '#lib/components/Poster.svelte';
+	import EstadoBiblioteca from '#lib/components/EstadoBiblioteca.svelte';
 	import EstadoPeticion from '#lib/components/EstadoPeticion.svelte';
 	import Progreso from '#lib/components/Progreso.svelte';
 	let { data } = $props();
 
-	let filtro = $state<'activas' | 'todas'>('activas');
+	let filtro = $state<'activas' | 'completadas' | 'todas'>('activas');
 	const hayActivas = $derived(data.peticiones.some((p) => PETICION_ACTIVA.includes(p.estado)));
-	const lista = $derived(filtro === 'activas' ? data.peticiones.filter((p) => PETICION_ACTIVA.includes(p.estado)) : data.peticiones);
+	const lista = $derived(
+		filtro === 'activas'
+			? data.peticiones.filter((p) => PETICION_ACTIVA.includes(p.estado))
+			: filtro === 'completadas'
+				? data.peticiones.filter((p) => p.estado === 'disponible')
+				: data.peticiones
+	);
 	const descargaDe = (obraId: number) => data.descargas.find((d) => d.obra_id === obraId);
 
 	$effect(() => {
@@ -48,11 +55,12 @@
 
 	<div class="filtros">
 		<button class:activo={filtro === 'activas'} onclick={() => (filtro = 'activas')}>En curso</button>
+		<button class:activo={filtro === 'completadas'} onclick={() => (filtro = 'completadas')}>Completadas</button>
 		<button class:activo={filtro === 'todas'} onclick={() => (filtro = 'todas')}>Todas</button>
 	</div>
 
 	{#if !lista.length}
-		<p class="tenue vacio">{filtro === 'activas' ? 'Nada en curso.' : 'Aún no hay peticiones.'} <a href="/buscar">Buscar algo</a></p>
+		<p class="tenue vacio">{filtro === 'activas' ? 'Nada en curso.' : filtro === 'completadas' ? 'Nada completado todavía.' : 'Aún no hay peticiones.'} <a href="/buscar">Buscar algo</a></p>
 	{/if}
 
 	<div class="lista">
@@ -65,6 +73,12 @@
 					<div class="tenue pequeno">
 						{p.obra?.tipo === 'serie' ? 'Serie' : 'Película'}{p.temporadas?.length ? ` · T${p.temporadas.join(', T')}` : ''} · {p.usuario ?? ''} · {haceCuanto(p.creada)}
 					</div>
+					{#if p.estado_biblioteca}
+						<div class="fila-bib">
+							<EstadoBiblioteca estado={p.estado_biblioteca} esSerie={p.obra?.tipo === 'serie'} enEmision={!!p.en_emision} faltan={p.faltan_emitidos ?? 0} />
+							{#if p.en_emision && p.proximo_episodio_fecha}<span class="tenue pequeno">Próximo episodio el {fechaCorta(p.proximo_episodio_fecha)}</span>{/if}
+						</div>
+					{/if}
 					{#if d}
 						<Progreso valor={d.progreso} />
 						<div class="tenue pequeno">{Math.round(d.progreso * 100)} %{d.tamano ? ` de ${bytes(d.tamano)}` : ''}{d.eta_segundos ? ` · quedan ${duracion(d.eta_segundos)}` : ''}</div>
@@ -91,8 +105,10 @@
 	.lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 	.item { display: flex; gap: 12px; padding: 10px; background: var(--superficie); border-radius: 12px; }
 	.info { flex: 1; min-width: 0; display: grid; gap: 6px; align-content: start; }
-	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-	.fila strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-width: 0; }
+	.fila strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.fila :global(.chip) { flex: none; }
+	.fila-bib { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 	.vacio { text-align: center; margin-top: 30px; }
 	.vacio a { color: var(--acento); }
 	@media (min-width: 900px) { .lista { grid-template-columns: repeat(2, minmax(0, 1fr)); } .presupuesto { max-width: 720px; } }

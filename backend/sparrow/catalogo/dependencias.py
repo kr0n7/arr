@@ -6,9 +6,11 @@ from functools import lru_cache
 
 from sparrow.secretos import existe, secreto
 
+from .anilist import ClienteAniList
 from .servicio import AliasEnMemoria, Catalogo
 from .tmdb import ClienteTMDB
 from .tvdb import ClienteTVDB
+from .tvmaze import ClienteTVmaze
 
 
 @lru_cache(maxsize=1)
@@ -22,6 +24,18 @@ def cliente_tvdb() -> ClienteTVDB | None:
     if not existe("tvdb.apikey"):
         return None
     return ClienteTVDB(secreto("tvdb.apikey"), secreto("tvdb.pin") if existe("tvdb.pin") else None)
+
+
+@lru_cache(maxsize=1)
+def cliente_anilist() -> ClienteAniList:
+    """AniList no pide clave: un cliente único, como el de TMDB."""
+    return ClienteAniList()
+
+
+@lru_cache(maxsize=1)
+def cliente_tvmaze() -> ClienteTVmaze:
+    """TVmaze tampoco pide clave: datos de emisión de series."""
+    return ClienteTVmaze()
 
 
 def catalogo_global() -> Catalogo:

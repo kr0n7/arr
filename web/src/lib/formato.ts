@@ -35,6 +35,20 @@ export function duracion(seg: number | null): string {
 	return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+/** Fecha ISO (aaaa-mm-dd o con hora) a «dd-mm» en hora local. */
+export function fechaCorta(iso: string): string {
+	const d = new Date(iso.length <= 10 ? `${iso}T00:00:00` : iso);
+	const p = (n: number) => String(n).padStart(2, '0');
+	return `${p(d.getDate())}-${p(d.getMonth() + 1)}`;
+}
+
+/** Fecha y hora local corta: «18-12, 09:41». */
+export function fechaHora(iso: string): string {
+	const d = new Date(iso);
+	const p = (n: number) => String(n).padStart(2, '0');
+	return `${fechaCorta(iso)}, ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 export function haceCuanto(iso: string): string {
 	const s = (Date.now() - new Date(iso).getTime()) / 1000;
 	if (s < 60) return 'ahora';

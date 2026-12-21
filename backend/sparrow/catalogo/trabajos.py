@@ -11,7 +11,9 @@ from sparrow.jobs import Contexto, ErrorDefinitivo, trabajo
 from sparrow.models import catalogo as m
 
 from . import dependencias
-from .modelos import Obra, Temporada, TipoObra
+from .anilist import resolver as resolver_anilist, titulos_de as titulos_anilist
+from .modelos import Obra, OrigenAlias, Temporada, TipoObra
+from .normalizar import normalizar
 from .numeracion import MapaTemporadas, absolutos_desde_grupo, absolutos_secuenciales, elegir_grupo_tracker
 from .repositorio import guardar_obra, guardar_temporada
 from .servicio import Catalogo
@@ -67,12 +69,47 @@ async def actualizar_obra(ctx: Contexto, payload: dict) -> dict | None:
     return res
 
 
+async def aplicar_anilist(s, fila: m.Obra, obra: Obra) -> None:
+    """AniList manda sobre la regla de géneros cuando conoce la obra.
+
+    Solo se consulta para candidatas (idioma japonés o ya marcadas por la
+    regla): si hay coincidencia clara se confirma el anime, se guarda el
+    id de AniList en ids_externos y sus títulos (romaji, inglés,
+    sinónimos) entran como alias alternativos. Sin coincidencia clara no
+    se toca nada, y un fallo de AniList nunca rompe la sincronización."""
+    if obra.idioma_original != "ja" and not obra.anime:
+        return
+    titulos = [obra.titulo_original, obra.titulo] + [a.titulo for a in obra.alias]
+    try:
+        media = await resolver_anilist(
+            dependencias.cliente_anilist(), titulos=titulos, tipo=TipoObra(fila.tipo),
+            anio=obra.anio, anilist_id=(fila.ids_externos or {}).get("anilist"))
+    except Exception as e:  # noqa: BLE001 - AniList es un extra, nunca un bloqueo
+        log.warning("AniList %s: %s", fila.tmdb_id, e)
+        return
+    if media is None:
+        return
+    fila.anime = True
+    ids = dict(fila.ids_externos or {})
+    ids["anilist"] = media["id"]
+    fila.ids_externos = ids
+    existentes = set((await s.execute(
+        select(m.Alias.titulo_normalizado).where(m.Alias.obra_id == fila.id))).scalars())
+    for titulo in titulos_anilist(media):
+        n = normalizar(titulo)
+        if n and n not in existentes:
+            s.add(m.Alias(obra_id=fila.id, titulo=titulo, titulo_normalizado=n,
+                          idioma=None, origen=OrigenAlias.ALTERNATIVO.value))
+            existentes.add(n)
+
+
 async def sincronizar_obra(s, cat: Catalogo, fila: m.Obra) -> dict:
     """Ficha, alias, temporadas, episodios y mapa desde TMDB sobre `fila` (sin commit).
     Lanza NoEncontrado si TMDB no tiene la obra. Lo usan el trabajo y el importador."""
     tipo = TipoObra(fila.tipo)
     obra = await cat.obra(tipo, fila.tmdb_id)
     await guardar_obra(s, fila, obra)
+    await aplicar_anilist(s, fila, obra)
     n_eps, origen_mapa = 0, None
     if tipo == TipoObra.SERIE:
         temporadas = list(await asyncio.gather(*(cat.temporada(fila.tmdb_id, t.numero) for t in obra.temporadas)))

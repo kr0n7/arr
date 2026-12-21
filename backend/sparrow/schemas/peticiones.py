@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -41,6 +41,12 @@ class PeticionOut(Modelo):
     actualizada: datetime
     aprobada_por: int | None
     aprobada_en: datetime | None
+    # Estado de la obra en la biblioteca con su detalle (lo rellena la API al
+    # listar/obtener; ver catalogo/estado.py). None si la obra no está en BD.
+    estado_biblioteca: str | None = None
+    en_emision: bool = False
+    faltan_emitidos: int = 0
+    proximo_episodio_fecha: date | None = None
 
     @classmethod
     def de(cls, p) -> "PeticionOut":

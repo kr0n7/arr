@@ -1,16 +1,17 @@
 """Trabajos de descargas: seguimiento en el cliente de descargas, importación y subtítulos."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from sparrow import ajustes_app, eventos
 from sparrow.catalogo import parsear_release
 from sparrow.jobs import Contexto, ErrorDefinitivo, encolar, periodico, trabajo
-from sparrow.models import Cliente, Descarga, Episodio, Indexador, Fichero, Obra, Peticion, Release, Subtitulo, Temporada
+from sparrow.models import Cliente, Descarga, Episodio, Evento, Indexador, Fichero, Obra, Peticion, Release, Subtitulo, Temporada, Trabajo
 from sparrow.secretos import secreto
 from sparrow.indexadores.numeracion_obra import numeracion_de
 
@@ -24,6 +25,10 @@ from . import clientes
 from .cliente import ErrorCliente
 
 log = logging.getLogger(__name__)
+
+# Referencias a los avisos en vuelo: sin ellas, el recolector podría
+# cancelarlos a mitad (las tareas de asyncio solo se referencian débilmente).
+_tareas_aviso: set[asyncio.Task] = set()
 
 
 def calidad_de(parseo: dict) -> str:
@@ -59,8 +64,19 @@ async def seguimiento(ctx: Contexto, payload: dict) -> dict | None:
                 await _seguir_cliente(s, cli, lista, cambios)
             except ErrorCliente as e:
                 errores.append(f"{cli.nombre}: {e}")
-        await _peticiones_disponibles(s)
+        completadas = await _peticiones_disponibles(s)
+        aviso_ha = None
+        if completadas and await ajustes_app.leer(s, "avisos.ha_activo"):
+            aviso_ha = str(await ajustes_app.leer(s, "avisos.ha_url"))
         await s.commit()
+        if aviso_ha:
+            # Dispara y olvida: el aviso nunca bloquea ni rompe el seguimiento.
+            from sparrow import avisos
+
+            for titulo, tipo in completadas:
+                tarea = asyncio.create_task(avisos.avisar_peticion_completada(titulo, tipo, aviso_ha))
+                _tareas_aviso.add(tarea)
+                tarea.add_done_callback(_tareas_aviso.discard)
         if errores and len(errores) == len(grupos):
             raise ErrorDefinitivo("; ".join(errores))
         return {**cambios, **({"errores": errores} if errores else {})}
@@ -205,9 +221,11 @@ async def _importar(s, d: Descarga, t, release: Release | None, mapeo: clientes.
                     eventos.registrar(s, "plex_error", f"Plex: {e}", nivel="aviso", obra_id=obra.id)
 
 
-async def _peticiones_disponibles(s) -> None:
-    """Una petición en 'descargando' pasa a 'disponible' cuando no le queda nada activo."""
+async def _peticiones_disponibles(s) -> list[tuple[str, str]]:
+    """Una petición en 'descargando' pasa a 'disponible' cuando no le queda nada activo.
+    Devuelve (título, tipo) de las que acaban de completarse, para avisar."""
     peticiones = (await s.execute(select(Peticion).where(Peticion.estado == "descargando"))).scalars().all()
+    completadas: list[tuple[str, str]] = []
     for p in peticiones:
         activas = (await s.execute(select(func.count()).select_from(Descarga).where(
             Descarga.obra_id == p.obra_id, Descarga.estado.in_(("encolada", "descargando", "sembrando"))
@@ -217,12 +235,15 @@ async def _peticiones_disponibles(s) -> None:
         if activas == 0 and importadas > 0:
             p.estado = "disponible"
             eventos.registrar(s, "disponible", f"Disponible: petición {p.id}", obra_id=p.obra_id)
+            obra = await s.get(Obra, p.obra_id)
+            completadas.append((obra.titulo, obra.tipo) if obra else (f"Obra {p.obra_id}", "pelicula"))
+    return completadas
 
 
 # ---------------- subtítulos ----------------
 @trabajo("subtitulos.buscar", max_intentos=1)
 async def subtitulos(ctx: Contexto, payload: dict) -> dict | None:
-    from sparrow.subtitulos.buscador import ProveedorSubliminal, buscar_y_guardar, proxima_espera
+    from sparrow.subtitulos.buscador import ESPERAS, ProveedorSubliminal, buscar_y_guardar, proxima_espera
     from sparrow.subtitulos.sondeo import necesita_subtitulos, sondear
 
     async with ctx.sesion() as s:
@@ -258,16 +279,100 @@ async def subtitulos(ctx: Contexto, payload: dict) -> dict | None:
                 Subtitulo.proveedor == proveedor, Subtitulo.creado > desde))).scalar_one()
 
         ahora = datetime.now(UTC)
+        fallos: list[str] = []
         hallado = await buscar_y_guardar(video, obra.titulo, obra.anio, temporada, episodio,
-                                         proveedores, contar, ahora)
+                                         proveedores, contar, ahora, fallos=fallos)
+        if fallos:
+            eventos.registrar(
+                s, "subtitulos_proveedores_fallidos",
+                f"{obra.titulo}: fallaron proveedores de subtítulos: {'; '.join(fallos)}",
+                nivel="aviso", obra_id=obra.id, fichero_id=f.id, fallos=fallos)
         if hallado:
             ruta, cand = hallado
             s.add(Subtitulo(fichero_id=f.id, idioma="es", tipo="externo", proveedor=cand.proveedor,
                             puntuacion=cand.puntuacion, ruta=str(ruta)))
+            eventos.registrar(
+                s, "subtitulo_guardado",
+                f"Subtítulo en español guardado: {ruta.name} ({cand.proveedor})",
+                obra_id=obra.id, fichero_id=f.id, proveedor=cand.proveedor, ruta=str(ruta))
             await s.commit()
             return {"guardado": str(ruta), "proveedor": cand.proveedor}
         intentos = int(payload.get("intentos", 0))
+        if intentos >= len(ESPERAS):
+            # Cadena agotada: se deja de buscar y queda constancia para que el
+            # barrido no vuelva a encolar este fichero.
+            eventos.registrar(
+                s, "subtitulos_agotado",
+                f"{obra.titulo}: sin subtítulo en español tras {intentos} reintentos; se deja de buscar",
+                nivel="aviso", obra_id=obra.id, fichero_id=f.id, intentos=intentos)
+            await s.commit()
+            return {"guardado": None, "agotado": True}
+        # El sucesor lleva la misma clave única (subs:<id>), pero el índice de
+        # trabajos activos la bloquea mientras este trabajo siga en curso:
+        # hay que liberar la nuestra antes de encolar.
+        await s.execute(update(Trabajo).where(Trabajo.id == ctx.trabajo_id).values(clave_unica=None))
         await encolar(s, "subtitulos.buscar", {"fichero_id": f.id, "intentos": intentos + 1},
+                      clave_unica=f"subs:{f.id}",
                       programado_para=ahora + proxima_espera(intentos), commit=False)
         await s.commit()
         return {"guardado": None, "reintento": intentos + 1}
+
+
+@periodico("subtitulos.barrido", cada_segundos=6 * 3600)
+async def barrido_subtitulos(ctx: Contexto, payload: dict) -> dict | None:
+    """Agente continuo de subtítulos: encola búsquedas para la biblioteca ya
+    existente (la migración no encoló ninguna). Como mucho 25 por pasada; la
+    selección vive en sparrow.subtitulos.barrido (lógica pura)."""
+    from sparrow.subtitulos.barrido import LIMITE_POR_PASADA, EstadoFichero, seleccionar
+
+    async with ctx.sesion() as s:
+        filas = (await s.execute(
+            select(Fichero.id, Fichero.duracion_seg, Fichero.audio, Fichero.subs)
+        )).all()
+        con_sub_es = set((await s.execute(
+            select(Subtitulo.fichero_id).where(Subtitulo.idioma == "es")
+        )).scalars())
+        activos: set[int] = set()
+        for clave in (await s.execute(
+            select(Trabajo.clave_unica).where(
+                Trabajo.tipo == "subtitulos.buscar",
+                Trabajo.estado.in_(("pendiente", "en_curso")),
+                Trabajo.clave_unica.is_not(None))
+        )).scalars():
+            if clave.startswith("subs:"):
+                try:
+                    activos.add(int(clave[5:]))
+                except ValueError:
+                    continue
+        busquedas: dict[int, int] = {}
+        for p in (await s.execute(
+            select(Trabajo.payload).where(Trabajo.tipo == "subtitulos.buscar")
+        )).scalars():
+            fid = (p or {}).get("fichero_id")
+            if isinstance(fid, int):
+                busquedas[fid] = busquedas.get(fid, 0) + 1
+        agotados: set[int] = set()
+        for datos in (await s.execute(
+            select(Evento.datos).where(Evento.tipo == "subtitulos_agotado")
+        )).scalars():
+            fid = (datos or {}).get("fichero_id")
+            if isinstance(fid, int):
+                agotados.add(fid)
+        estados = [
+            EstadoFichero(
+                fichero_id=fid,
+                sondeado=dur is not None,
+                necesita=dur is not None and "es" not in (audio or []) and "es" not in (subs or []),
+                tiene_sub_es=fid in con_sub_es,
+                activo=fid in activos,
+                busquedas=busquedas.get(fid, 0),
+                agotado=fid in agotados,
+            )
+            for fid, dur, audio, subs in filas
+        ]
+        ids = seleccionar(estados, limite=LIMITE_POR_PASADA)
+        for fid in ids:
+            await encolar(s, "subtitulos.buscar", {"fichero_id": fid},
+                          clave_unica=f"subs:{fid}", commit=False)
+        await s.commit()
+        return {"encolados": len(ids), "ids": ids}

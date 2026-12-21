@@ -18,7 +18,7 @@ from sparrow.db import get_sesion
 from sparrow.errores import ErrorApi, no_encontrado
 from sparrow.models import catalogo as m
 
-from .dependencias import cliente_tmdb
+from .dependencias import cliente_tmdb, cliente_tvmaze
 from .estado import estados
 from .modelos import Alias, GrupoEpisodios, IdsExternos, Pagina, ResultadoBusqueda, Temporada, TipoObra
 from .numeracion import MapaTemporadas
@@ -44,8 +44,17 @@ NOVEDADES = [
 ]
 
 
+class ProximoEpisodio(BaseModel):
+    """Próximo episodio por emitir, según la parrilla de TVmaze."""
+    fecha: date | None = None
+    temporada: int | None = None
+    numero: int | None = None
+    titulo: str | None = None
+
+
 class Ficha(ResultadoBusqueda):
     resumen: str | None = None
+    proximo_episodio: ProximoEpisodio | None = None
     generos: list[str] = Field(default_factory=list)
     duracion_min: int | None = None
     fecha_estreno: date | None = None
@@ -78,6 +87,8 @@ async def _con_estado(s: AsyncSession, items: list[ResultadoBusqueda]) -> list[R
     for i in items:
         if e := est.get((i.tipo, i.tmdb_id)):
             i.obra_id, i.estado, i.en_biblioteca = e.obra_id, e.estado, True
+            i.en_emision, i.faltan_emitidos, i.proximo_episodio_fecha = (
+                e.en_emision, e.faltan_emitidos, e.proximo_episodio)
     return items
 
 
@@ -103,14 +114,36 @@ async def novedades(
     s: AsyncSession = Depends(get_sesion),
     cat: Catalogo = Depends(get_catalogo),
 ):
-    paginas = await asyncio.gather(
-        *(cat.tendencias() if clave == "tendencias" else cat.listado(clave) for clave, _ in NOVEDADES),
-        return_exceptions=True)
+    async def items_de(clave: str) -> list[ResultadoBusqueda] | None:
+        """Dos páginas de la sección; None si TMDB falla en las dos."""
+        if clave == "tendencias":
+            paginas = await asyncio.gather(cat.tendencias(pagina=1), cat.tendencias(pagina=2),
+                                           return_exceptions=True)
+        else:
+            paginas = await asyncio.gather(cat.listado(clave, 1), cat.listado(clave, 2),
+                                           return_exceptions=True)
+        buenas = [p for p in paginas if not isinstance(p, Exception)]
+        if not buenas:
+            return None  # una sección caída no tumba la portada
+        return [i for p in buenas for i in p.items]
+
+    brutos = await asyncio.gather(*(items_de(clave) for clave, _ in NOVEDADES))
+    # Deduplicado entre secciones: una obra no ocupa hueco en dos carruseles.
+    vistos: set[tuple[TipoObra, int]] = set()
     secciones = []
-    for (clave, titulo), pagina in zip(NOVEDADES, paginas):
-        if isinstance(pagina, Exception):
-            continue  # una sección caída no tumba la portada
-        secciones.append(Seccion(id=clave, titulo=titulo, items=await _con_estado(s, pagina.items)))
+    for (clave, titulo), items in zip(NOVEDADES, brutos):
+        if items is None:
+            continue
+        unicos: list[ResultadoBusqueda] = []
+        for i in items:
+            k = (i.tipo, i.tmdb_id)
+            if k in vistos:
+                continue
+            vistos.add(k)
+            unicos.append(i)
+            if len(unicos) >= 20:
+                break
+        secciones.append(Seccion(id=clave, titulo=titulo, items=await _con_estado(s, unicos)))
     return secciones
 
 
@@ -266,6 +299,14 @@ async def ficha(
         en_emision=obra.estado in ("Returning Series", "In Production"),
     )
     if tipo == TipoObra.SERIE:
+        # Emisión según TVmaze (sin clave): es un extra de la ficha; si
+        # TVmaze no conoce la serie o falla, la ficha sale sin él.
+        try:
+            prox = await cliente_tvmaze().proximo_episodio(tvdb=obra.ids.tvdb, imdb=obra.ids.imdb)
+            if prox:
+                f.proximo_episodio = ProximoEpisodio(**prox)
+        except Exception as e:  # noqa: BLE001
+            log.warning("TVmaze %s: %s", tmdb_id, e)
         eps = await vista_serie(s, cat, obra, await _fila(s, tipo, tmdb_id))
         if eps is not None:
             hay_mapa = any(e.temporada != e.tmdb_temporada or e.numero != e.tmdb_numero for e in eps)
@@ -278,4 +319,5 @@ async def ficha(
                             for t in obra.temporadas]
     if est:
         f.obra_id, f.estado, f.peticion_id, f.en_biblioteca = est.obra_id, est.estado, est.peticion_id, True
+        f.faltan_emitidos, f.proximo_episodio_fecha = est.faltan_emitidos, est.proximo_episodio
     return f

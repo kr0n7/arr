@@ -67,3 +67,36 @@ async def test_busqueda_respeta_limite_y_prefiere_hash(tmp_path):
 def test_esperas_crecientes():
     assert proxima_espera(0).total_seconds() == 6 * 3600
     assert proxima_espera(99).days == 7
+
+
+class ProvRoto:
+    nombre = "roto"
+
+    async def buscar(self, *a):
+        raise RuntimeError("sin red")
+
+    async def descargar(self, c):  # pragma: no cover
+        raise AssertionError
+
+
+class ProvVacio(Prov):
+    def __init__(self):
+        # Puntuación alta: se intenta primero y su descarga vacía debe quedar registrada.
+        super().__init__("vacio", [Candidato("vacio", "es", 90, "v")], datos=b"")
+
+
+async def test_fallos_quedan_registrados(tmp_path):
+    v = tmp_path / "Y.mkv"
+    v.write_bytes(b"")
+    bueno = Prov("gestdown", [Candidato("gestdown", "es", 50, "g")])
+    fallos: list[str] = []
+    destino, c = await buscar_y_guardar(v, "Y", 2021, None, None,
+                                        [ProvRoto(), ProvVacio(), bueno],
+                                        _contar_cero, datetime.now(timezone.utc), fallos=fallos)
+    assert c.proveedor == "gestdown"  # los fallos de otros no paran la búsqueda
+    assert any(f.startswith("roto (búsqueda): RuntimeError") for f in fallos)
+    assert any(f == "vacio (descarga vacía)" for f in fallos)
+
+
+async def _contar_cero(p, desde):
+    return 0
