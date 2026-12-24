@@ -6,8 +6,8 @@ from sparrow.indexadores.modelos import ReleaseIndexador
 GB = 1024**3
 
 
-def rel(titulo="x", tam=4 * GB, seeders=10, free=1.0):
-    return ReleaseIndexador(indexador_id=1, titulo=titulo, enlace_descarga="u", tamano=tam,
+def rel(titulo="x", tam=4 * GB, seeders=10, free=1.0, idx=1):
+    return ReleaseIndexador(indexador_id=idx, titulo=titulo, enlace_descarga="u", tamano=tam,
                             seeders=seeders, factor_descarga=free)
 
 
@@ -51,6 +51,51 @@ def test_elegir_prefiere_castellano_y_calidad():
     c = evaluar(rel("cam"), InfoRelease(fuente="cam", idiomas=["es"]), 1, PELI, p)
     assert elegir([a, b, c]).release.titulo == "es"
     assert elegir([c]) is None
+
+
+# --- Prioridad de indexadores con margen (24 dic 2026) ---
+# ids ficticios: 4 = PuntoTorrent (prioridad 1), 5 = UnionFansub (2), 3 = HD-Olimpo (25)
+PRIORIDADES = {4: 1, 5: 2, 3: 25}
+
+
+def test_prioritario_dentro_del_margen_gana():
+    p = PerfilDecision()
+    # HD-Olimpo puntúa un poco más (bluray frente a webdl: +2), dentro del margen de 10.
+    hd = evaluar(rel("hd", idx=3), InfoRelease(resolucion=1080, fuente="bluray", idiomas=["es"]), 1, PELI, p)
+    punto = evaluar(rel("punto", idx=4), InfoRelease(resolucion=1080, fuente="webdl", idiomas=["es"]), 1, PELI, p)
+    assert hd.puntuacion > punto.puntuacion
+    assert elegir([hd, punto], PRIORIDADES).release.titulo == "punto"
+    # Y entre dos prioritarios dentro del margen manda el de menor número (1 antes que 2).
+    fansub = evaluar(rel("fansub", idx=5), InfoRelease(resolucion=1080, fuente="webdl", idiomas=["es"]), 1, PELI, p)
+    assert elegir([hd, fansub, punto], PRIORIDADES).release.titulo == "punto"
+    assert elegir([hd, fansub], PRIORIDADES).release.titulo == "fansub"
+
+
+def test_claramente_mejor_gana_pese_a_prioridad():
+    p = PerfilDecision()
+    # 1080p bluray en castellano frente a 720p hdtv sin castellano: diferencia >> margen.
+    hd = evaluar(rel("hd", idx=3), InfoRelease(resolucion=1080, fuente="bluray", idiomas=["es"]), 1, PELI, p)
+    punto = evaluar(rel("punto", idx=4), InfoRelease(resolucion=720, fuente="hdtv", idiomas=["en"]), 1, PELI, p)
+    assert hd.puntuacion - punto.puntuacion > 10
+    assert elegir([hd, punto], PRIORIDADES).release.titulo == "hd"
+
+
+def test_sin_mapa_comportamiento_de_siempre():
+    p = PerfilDecision()
+    hd = evaluar(rel("hd", idx=3), InfoRelease(resolucion=1080, fuente="bluray", idiomas=["es"]), 1, PELI, p)
+    punto = evaluar(rel("punto", idx=4), InfoRelease(resolucion=1080, fuente="webdl", idiomas=["es"]), 1, PELI, p)
+    assert elegir([hd, punto]).release.titulo == "hd"
+    assert elegir([hd, punto], None).release.titulo == "hd"
+    assert elegir([hd, punto], {}).release.titulo == "hd"
+
+
+def test_rechazado_no_gana_por_prioridad():
+    p = PerfilDecision()
+    # El prioritario está rechazado (fuente prohibida): no entra ni con margen.
+    punto = evaluar(rel("punto", idx=4), InfoRelease(fuente="cam", idiomas=["es"]), 1, PELI, p)
+    hd = evaluar(rel("hd", idx=3), InfoRelease(resolucion=1080, fuente="webdl", idiomas=["es"]), 1, PELI, p)
+    assert elegir([punto, hd], PRIORIDADES).release.titulo == "hd"
+    assert elegir([punto], PRIORIDADES) is None
 
 
 def test_info_desde_tolerante():

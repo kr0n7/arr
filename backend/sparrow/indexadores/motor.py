@@ -162,6 +162,11 @@ def evaluar_todos(resultados: list[Resultado], obra: Obra, objetivo: Objetivo,
     return out
 
 
+def prioridades_de(evaluados) -> dict[int, int]:
+    """{indexador_id: prioridad} de los resultados evaluados, para elegir() con margen."""
+    return {r.indexador.id: r.indexador.prioridad for r, _, _ in evaluados}
+
+
 async def guardar_releases(s: AsyncSession, obra: Obra, evaluados, episodio_id: int | None = None) -> dict[int, Release]:
     filas: dict[int, Release] = {}
     for r, ev, parseo in evaluados:
@@ -271,7 +276,7 @@ async def procesar_obra(s: AsyncSession, obra: Obra, temporadas: list[int] | Non
             res = await buscador.buscar(obra, None)
             evs = evaluar_todos(res, obra, obj, perfil)
             filas = await guardar_releases(s, obra, evs)
-            mejor = elegir([ev for _, ev, _ in evs])
+            mejor = elegir([ev for _, ev, _ in evs], prioridades_de(evs))
             if mejor:
                 r = next(r for r, ev, _ in evs if ev is mejor)
                 if await grab(s, buscador, r, obra, filas.get(id(mejor)), None):
@@ -320,7 +325,7 @@ async def procesar_obra(s: AsyncSession, obra: Obra, temporadas: list[int] | Non
                                        duracion_minutos=duraciones.get("episodio", 45) * max(1, len(eps)))
                         evs = evaluar_todos(res, obra, obj, perfil, num)
                         filas = await guardar_releases(s, obra, evs)
-                        mejor = elegir([ev for _, ev, _ in evs if ev.info.es_pack or not ev.info.episodios])
+                        mejor = elegir([ev for _, ev, _ in evs if ev.info.es_pack or not ev.info.episodios], prioridades_de(evs))
                         if mejor:
                             r = next(r for r, ev, _ in evs if ev is mejor)
                             if await grab(s, buscador, r, obra, filas.get(id(mejor)), None):
@@ -331,7 +336,7 @@ async def procesar_obra(s: AsyncSession, obra: Obra, temporadas: list[int] | Non
                         obj = Objetivo("serie", temporada=t, episodios=[ep.numero],
                                        duracion_minutos=duraciones.get("episodio", 45))
                         evs = [x for x in evaluar_todos(res, obra, obj, perfil, num) if not x[1].info.es_pack]
-                        mejor = elegir([ev for _, ev, _ in evs])
+                        mejor = elegir([ev for _, ev, _ in evs], prioridades_de(evs))
                         if not mejor:
                             ot, oe = num.oficial(t, ep.numero)
                             sin_resultado.append(f"S{ot:02d}E{oe:02d}")

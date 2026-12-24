@@ -21,6 +21,16 @@ PUNTOS_FUENTE = {
 PUNTOS_RESOLUCION = {2160: 25, 1080: 30, 720: 20, 576: 6, 480: 5}
 UMBRAL_EMPAREJAMIENTO = 0.85  # el mismo que sparrow.catalogo.emparejar
 
+# Prioridad de indexadores con margen (decisión de Javier, 24 dic 2026): entre los
+# releases aceptados cuya puntuación quede a MARGEN_PRIORIDAD puntos o menos de la
+# mejor, gana el del indexador con menor número de prioridad (PuntoTorrent y
+# UnionFansub antes que HD-Olimpo). 10 puntos es un salto de resolución (720→1080);
+# el castellano vale 25, así que un release en castellano sigue imponiéndose a uno
+# sin él aunque venga del indexador prioritario. Si el mejor release supera a los
+# demás por más del margen, gana el mejor: la prioridad no tapa una diferencia clara.
+MARGEN_PRIORIDAD = 10.0
+PRIORIDAD_POR_DEFECTO = 25  # la de la columna indexador.prioridad cuando no consta
+
 
 @dataclass
 class InfoRelease:
@@ -165,11 +175,25 @@ def evaluar(
     return ev
 
 
-def elegir(evaluaciones: Iterable[Evaluacion]) -> Evaluacion | None:
+def elegir(evaluaciones: Iterable[Evaluacion],
+           prioridades: dict[int, int] | None = None) -> Evaluacion | None:
+    """El mejor release aceptado; con `prioridades` ({indexador_id: prioridad}),
+    el de menor prioridad entre los que están dentro del margen de la mejor
+    puntuación (ver MARGEN_PRIORIDAD). Sin mapa, comportamiento clásico."""
     aceptadas = [e for e in evaluaciones if e.aceptada]
     if not aceptadas:
         return None
-    return max(
-        aceptadas,
-        key=lambda e: (e.puntuacion, e.release.seeders or 0, -(e.release.tamano or 0)),
+    if not prioridades:
+        return max(
+            aceptadas,
+            key=lambda e: (e.puntuacion, e.release.seeders or 0, -(e.release.tamano or 0)),
+        )
+    mejor_puntuacion = max(e.puntuacion for e in aceptadas)
+    en_margen = [e for e in aceptadas if e.puntuacion >= mejor_puntuacion - MARGEN_PRIORIDAD]
+    return min(
+        en_margen,
+        key=lambda e: (
+            prioridades.get(e.release.indexador_id, PRIORIDAD_POR_DEFECTO),
+            -e.puntuacion, -(e.release.seeders or 0), e.release.tamano or 0,
+        ),
     )
